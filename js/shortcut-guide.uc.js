@@ -406,7 +406,8 @@
       ["Open", "Zen settings: Links", "links settings", settingsPage("links")],
       ["Open", "Zen settings: Search engine", "search engine settings google", settingsPage("search")],
       ["Open", "Zen settings: Keyboard shortcuts (change them)", "keyboard shortcuts keys change rebind", settingsPage("shortcuts")],
-      ["Open", "Zen settings: Privacy", "privacy security permissions cookies", settingsPage("privacy")],
+      // Zen 1.25 dropped its own Privacy page and links to Firefox's; this opens that on 1.24 too
+      ["Open", "Privacy settings", "zen settings privacy security permissions cookies", { ok: always, run: () => openPreferences("panePrivacy") }],
       ["Open", "Advanced settings (about:config)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
