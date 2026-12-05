@@ -281,6 +281,7 @@
     panel.openPopup(a, a === gBrowser.selectedBrowser ? "overlap" : "bottom-start");
   }
 
+  window.zcTabMonitorToggle = toggle;
   try {
     CustomizableUI.createWidget({
       id: "zen-custom-tab-monitor-button",
@@ -289,7 +290,9 @@
       // No default spot: in Zen's single toolbar the nav bar is the top bar,
       // already full with the eight buttons chosen for it, and a ninth would
       // push five back under ». Add it from Customize Toolbar if wanted.
-      onCommand: e => toggle(e.target),
+      // the widget is made once for all windows: run the clicked window's own toggle,
+      // so a closed first window isn't kept in memory
+      onCommand: e => e.target.ownerGlobal.zcTabMonitorToggle?.(e.target),
       onCreated: node => node.style.setProperty("list-style-image", 'url("chrome://global/skin/icons/performance.svg")'),
     });
   } catch (e) {

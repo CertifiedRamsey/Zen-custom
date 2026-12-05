@@ -15,8 +15,13 @@
 // Zen's own command and is listed only when this Zen has it. Type a few
 // letters and press Enter, or click one. Restart asks twice.
 //
-// Type "version" to see which zen-custom and Zen you have and when they were
-// installed or built, next to the newest on GitHub.
+// "Zen actions" are Zen's own quick actions (compact mode, theme picker,
+// collapse all folders, split view ...), read from Zen so they grow with it.
+// Enter or a click on any Zen or Firefox shortcut row runs it, as if its keys
+// were pressed. Results are ranked best match first; ↑ ↓ move through all rows.
+//
+// Type "version" to see which zen-custom, Zen and Sine you have and when they
+// were installed or built, next to the newest on GitHub.
 //
 // Zen's and Firefox's shortcuts (Zen's own plus everything in Firefox's
 // menus) are read live, so a shortcut you change in about:keyboard shows up
@@ -98,7 +103,7 @@
         ["Tab Monitor (other key)", "Ctrl+Alt+M"]);
     }
     if (pref("zen-custom.pdf-night")) {
-      list.push(["Night mode for PDFs", "Alt+N"]);
+      list.push(["Night mode for PDFs (on a PDF)", "Alt+N"]);
     }
     if (pref("zen-custom.fake-terminal")) {
       list.push(["Fake coding screen over Zen (screensaver)", "Ctrl+Alt+L"],
@@ -234,7 +239,7 @@
           const data = read(id);
           seen.add(id);
           if (!data?.shortcut) continue;
-          list.push({ ...data, title: (l10nId && text[l10nId]) || fallback || id });
+          list.push({ ...data, title: (l10nId && text[l10nId]) || fallback || id, keyId: id });
         }
         const label = (menuId && document.getElementById(menuId)?.label) || text[groupId] || "";
         if (list.length) out.push({ label: label ? `Zen: ${label}` : "Zen", keys: list });
@@ -262,7 +267,7 @@
           const data = read(id);
           const title = m.label || m._zcLabel;
           delete m._zcLabel;
-          if (data?.shortcut && title) list.push({ ...data, title });
+          if (data?.shortcut && title) list.push({ ...data, title, keyId: id });
         }
         if (list.length) out.push({ label: menu.label || menu.id, keys: list });
       }
@@ -275,7 +280,7 @@
         seen.add(id);
         const data = read(id);
         if (data?.shortcut && fxText[i] && !extra.some(e => e.shortcut === data.shortcut && e.title === fxText[i])) {
-          extra.push({ ...data, title: fxText[i] });
+          extra.push({ ...data, title: fxText[i], keyId: id });
         }
       });
       if (extra.length) out.push({ label: "Navigation and more", keys: extra });
@@ -313,6 +318,82 @@
     } catch {
       return true;
     }
+  }
+
+  // Every tab back to the default zoom, in every space and window. Sleeping tabs aren't
+  // woken: their site's saved zoom is cleared, so they open at the default.
+  async function resetZoomAllTabs() {
+    const ZOOM_PREF = "browser.content.full-zoom";
+    const done = [];
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      if (win.closed || !win.gBrowser || !win.FullZoom) continue;
+      const priv = win.PrivateBrowsingUtils?.isWindowPrivate(win) ?? false;
+      const ctx = priv ? Cu.createPrivateLoadContext() : Cu.createLoadContext();
+      for (const tab of win.gBrowser.tabs) {
+        const browser = tab.linkedBrowser;
+        if (!browser || tab.closing) continue;
+        if (tab.linkedPanel && !tab.hasAttribute("pending")) {
+          done.push(Promise.resolve(win.FullZoom.reset(browser)).then(() => win.FullZoom.resetScalingZoom?.(browser)).catch(() => {}));
+          continue;
+        }
+        let url = "";
+        try { url = win.SessionStore.getLazyTabValue(tab, "url") || ""; } catch {}
+        if (!url) try { url = browser.currentURI?.spec || ""; } catch {}
+        if (!/^https?:/.test(url)) continue;
+        done.push(new Promise(resolve => Services.contentPrefs2.removeByDomainAndName(url, ZOOM_PREF, ctx,
+          { handleResult() {}, handleError() {}, handleCompletion: resolve })));
+      }
+    }
+    await Promise.all(done);
+  }
+
+  // Zen's own quick actions (what its address bar offers when you type ">"),
+  // read from Zen so they grow with it. Ones the guide already lists are left out.
+  const ZEN_ACTIONS_SKIP = new Set(["settings", "new-space", "new-folder", "open-space-routing", "manage-extensions", "reset-zoom"]);
+  function zenActions() {
+    let actions;
+    try {
+      ({ globalActions: actions } = ChromeUtils.importESModule("resource:///modules/ZenUBGlobalActions.sys.mjs"));
+    } catch {
+      return []; // older Zen
+    }
+    const out = [];
+    for (const a of actions ?? []) {
+      try {
+        const name = String(a.l10nId || "").replace(/^zen-action-/, "");
+        if (ZEN_ACTIONS_SKIP.has(name)) continue;
+        if (typeof a.command === "string" && !document.getElementById(a.command)) continue;
+        if (a.isAvailable && !a.isAvailable(window)) continue;
+        const label = a.label;
+        if (!label) continue;
+        const run = typeof a.command === "function"
+          ? () => a.command(window)
+          : () => runCommand(a.command);
+        // ones that close or change the current tab run only when chosen, never by typing alone
+        const careful = /^(close-tab|unpin-tab|remove-from-essentials|reset-pinned-tab)$/.test(name);
+        out.push(["Zen actions", label, `${name.replace(/-/g, " ")} zen action`, { ok: always, run, icon: a.icon, runOnly: careful }]);
+      } catch {}
+    }
+    return out;
+  }
+
+  // Run a shortcut's own command, as if its keys were pressed. Closing the
+  // window or quitting asks once more first.
+  const KEY_CONFIRM = new Set(["key_quitApplication", "key_closeWindow"]);
+  function runKey(id) {
+    const key = document.getElementById(id);
+    if (!key || key.getAttribute("disabled") === "true") throw new Error("Zen has no such shortcut here");
+    const cmdId = key.getAttribute("command");
+    const cmd = cmdId && document.getElementById(cmdId);
+    if (cmd?.getAttribute("disabled") === "true") throw new Error("not available right now");
+    if (!cmdId && !key.hasAttribute("oncommand")) {
+      // Edit menu keys (undo, copy, paste ...) work through their menu item
+      const item = document.querySelector(`menuitem[key="${id}"]`);
+      if (!item) throw new Error("this one only works by pressing its keys");
+      item.doCommand();
+      return;
+    }
+    key.doCommand();
   }
 
   // Zen's settings window (Zen 1.24+), optionally on one page of it
@@ -413,17 +494,21 @@
       } }],
       ["Open", "Add-ons and extensions", "addons add-ons extensions", { ...command("Tools:Addons"), key: "key_openAddons" }],
       ["Open", "Clear browsing data (cookies, cache, history)", "clear cookies cache wipe", { ...command("Tools:Sanitize"), key: "key_sanitize" }],
+      ["Open", "Zen settings: General", "general startup settings", settingsPage("general")],
       ["Open", "Zen settings: Look and feel", "appearance look feel theme colours colors", settingsPage("appearance")],
       ["Open", "Zen settings: Tabs", "tabs settings", settingsPage("tabs")],
       ["Open", "Zen settings: Links", "links settings", settingsPage("links")],
       ["Open", "Zen settings: Search engine", "search engine settings google", settingsPage("search")],
       ["Open", "Zen settings: Keyboard shortcuts (change them)", "keyboard shortcuts keys change rebind", settingsPage("shortcuts")],
+      ["Open", "Zen settings: Language", "language languages spelling dictionary", settingsPage("language")],
+      ["Open", "Zen settings: Advanced", "advanced settings", settingsPage("advanced")],
       // Zen 1.25 dropped its own Privacy page and links to Firefox's; this opens that on 1.24 too
       ["Open", "Privacy settings", "zen settings privacy security permissions cookies", { ok: always, run: () => openPreferences("panePrivacy") }],
-      ["Open", "Advanced settings (about:config)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
+      ["Open", "about:config (every hidden setting)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
       } }],
+      ["Open", "Reset zoom on all tabs", "zoom reset 100% percent size bigger smaller text page all tabs", { ok: () => !!window.FullZoom?.reset, run: resetZoomAllTabs }],
       ["Open", "Restart Zen", "restart relaunch reboot", { ok: always, run: restartZen, confirm: "Press Enter or click again to restart Zen" }],
 
       ["Spaces and containers", "New space", "new space create workspace", command("cmd_zenOpenWorkspaceCreation")],
@@ -483,6 +568,15 @@
     }
   }
 
+  async function installedSine() {
+    try {
+      const path = PathUtils.join(PathUtils.profileDir, "chrome", "JS", "engine.json");
+      return String((await IOUtils.readJSON(path))?.version ?? "unknown");
+    } catch {
+      return "unknown";
+    }
+  }
+
   function installedZen() {
     let version = null;
     try { version = window.AppConstants?.MOZ_APP_VERSION_DISPLAY; } catch {}
@@ -504,8 +598,10 @@
       get(`${ZC_VERSION_URL}?t=${Date.now()}`).then(r => r.text()).then(t => { out.zc = t.trim(); }),
       get(ZC_COMMITS_URL).then(r => r.json()).then(j => { out.zcDate = new Date(j[0].commit.committer.date); }),
       get(ZEN_RELEASE_URL).then(r => r.json()).then(j => { out.zen = j.tag_name; out.zenDate = new Date(j.published_at); }),
+      get(`https://raw.githubusercontent.com/CosmoCreeper/Sine/${Services.prefs.getBoolPref("sine.is-cosine", false) ? "cosine" : "main"}/engine.json?t=${Date.now()}`)
+        .then(r => r.json()).then(j => { out.sine = j?.updates?.[0]?.version; }),
     ].map(p => p.catch(e => console.warn("[zen-custom shortcut guide] Couldn't check GitHub:", e))));
-    if (out.zc && out.zcDate && out.zen) newestCache = out; // anything missing is asked again next time
+    if (out.zc && out.zcDate && out.zen && out.sine) newestCache = out; // anything missing is asked again next time
     return out;
   }
 
@@ -517,21 +613,30 @@
   function newestText(have, latest, date, how) {
     if (!latest) return "Couldn't check GitHub for the newest";
     const cmp = compareVersions(have, latest);
-    if (cmp === 0) return `Up to date (newest is ${latest}, ${day(date)})`;
-    if (cmp > 0) return `Newer than GitHub's ${latest} (${day(date)})`;
-    return `Newest is ${latest} (${day(date)}): ${how}`;
+    const when = date ? `, ${day(date)}` : "";
+    if (cmp === 0) return `Up to date (newest is ${latest}${when})`;
+    if (cmp > 0) return `Newer than GitHub's ${latest}${date ? ` (${day(date)})` : ""}`;
+    return `Newest is ${latest}${date ? ` (${day(date)})` : ""}: ${how}`;
   }
 
   async function versionRows() {
-    const zc = await installedZenCustom();
+    const [zc, sine] = await Promise.all([installedZenCustom(), installedSine()]);
+    const warnOn = () => pref("zen-custom.update-warning");
+    const sinePlain = v => plain(v).replace(/c$/i, "");
     const zen = installedZen();
     const firefox = zen.firefox && !sameVersion(zen.firefox, zen.version) ? ` (Firefox ${zen.firefox})` : "";
     const also = "version versions update updated updates uptodate latest";
     return [
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
-        later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command") },
+        later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command"),
+        // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
+        warn: n => !!n.zc && zc.version !== "unknown" && warnOn() && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
-        later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it") },
+        later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it"),
+        warn: n => !!n.zen && warnOn() && compareVersions(zen.version, n.zen) < 0 },
+      { title: `Sine ${sine}`, also, info: true,
+        later: n => sine === "unknown" ? "Couldn't read Sine's version" : newestText(sinePlain(sine), n.sine && sinePlain(n.sine), null, "Sine installs it when Zen restarts"),
+        warn: n => !!n.sine && sine !== "unknown" && warnOn() && compareVersions(sinePlain(sine), sinePlain(n.sine)) < 0 },
     ];
   }
 
@@ -577,12 +682,14 @@
     #zc-keys-guide .row.info { flex-wrap: wrap; row-gap: 2px; }
     #zc-keys-guide .row.info .t { white-space: normal; }
     #zc-keys-guide .row.info .sub { flex-basis: 100%; max-width: none; white-space: normal; }
+    #zc-keys-guide .row.info.warn { box-shadow: inset 3px 0 0 #e0a020; }
+    #zc-keys-guide .row.info.warn .sub { color: light-dark(#9a5b00, #f2b84b); font-weight: 600; }
     #zc-keys-guide .row .ico { flex: none; width: 16px; height: 16px; margin-right: -8px;
       -moz-context-properties: fill; fill: currentColor; }
-    #zc-keys-guide .act.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
+    #zc-keys-guide .row.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
     #zc-keys-guide .go { display: none; flex: none; font-size: 12px; color: light-dark(#8a8a90, #8c8c94); }
     #zc-keys-guide .act.sel .go { display: inline; }
-    #zc-keys-guide .act.sel .keys { display: none; }
+    #zc-keys-guide .act.sel:not(.runonly) .keys { display: none; }
     #zc-keys-guide .keys { flex: none; display: flex; gap: 4px; }
     #zc-keys-guide kbd { font: 600 11.5px/1 system-ui, sans-serif; min-width: 20px; text-align: center;
       padding: 4px 6px; border-radius: 5px; color: inherit; background: light-dark(#fff, #2f2f35);
@@ -659,20 +766,35 @@
     cancelled = false;
     returnFocus = document.commandDispatcher?.focusedElement ?? null;
     try {
-      const browser = await browserShortcuts();
+      // the slow parts (Zen's and Firefox's keys, add-ons, the installed
+      // version) are read at the same time, so the panel opens sooner
+      const [browser, versions, addons] = await Promise.all([browserShortcuts(), versionRows(), addonShortcuts()]);
       const sections = [];
-      for (const [label, title, also, how] of openItems()) {
+      for (const [label, title, also, how] of [...openItems(), ...zenActions()]) {
         let sec = sections.find(s => s.label === label);
         if (!sec) sections.push(sec = { label, keys: [] });
-        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, shortcut: how.key ? readKey(how.key) : null });
+        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, runOnly: how.runOnly, shortcut: how.key ? readKey(how.key) : null });
       }
-      sections.push({ label: "Version", keys: await versionRows() });
+      sections.push({ label: "Version", keys: versions });
       sections.push({ label: "zen-custom", keys: ourShortcuts(), mine: true });
       const zia = ziaShortcuts();
       if (zia.length) sections.push({ label: "Zia", keys: zia });
-      const addons = await addonShortcuts();
       if (addons.length) sections.push({ label: "Add-ons", keys: addons });
-      if (browser) sections.push(...browser);
+      if (browser) {
+        // Enter or a click on one of these runs it, like pressing its keys
+        for (const sec of browser) {
+          for (const k of sec.keys) {
+            if (!k.keyId) continue;
+            const keyEl = document.getElementById(k.keyId);
+            if (!keyEl?.getAttribute("command") && !keyEl?.hasAttribute("oncommand") &&
+              !document.querySelector(`menuitem[key="${k.keyId}"]`)) continue;
+            k.run = () => runKey(k.keyId);
+            k.runOnly = true; // only when chosen, never picked by typing alone
+            if (KEY_CONFIRM.has(k.keyId)) k.confirm = `Press Enter or click again to ${k.title.toLowerCase()}`;
+          }
+        }
+        sections.push(...browser);
+      }
       if (!cancelled) build(sections, !browser);
     } finally {
       opening = false;
@@ -713,7 +835,18 @@
       row.classList.add("sel");
       if (scroll) row.scrollIntoView({ block: "nearest" });
     };
-    const shownActs = () => acts.filter(r => !r.hidden);
+    // Gecko sends mousemove when rows slide under a resting pointer (search
+    // reorders them); only a real move of the mouse should change the choice
+    let lastPointer = null;
+    const pointerMoved = e => {
+      // the first one only notes where the pointer rests
+      const moved = !!lastPointer && (lastPointer[0] !== e.screenX || lastPointer[1] !== e.screenY);
+      lastPointer = [e.screenX, e.screenY];
+      return moved;
+    };
+    // in the order they're shown (search reorders them)
+    const shownActs = () => [...list.querySelectorAll(".row.act")].filter(r => !r.hidden && !r.closest("section").hidden);
+    const shownRows = () => [...list.querySelectorAll(".row:not(.info)")].filter(r => !r.hidden && !r.closest("section").hidden);
     const run = row => {
       // Restart asks once more first
       if (row._zcConfirm && !row._zcArmed) {
@@ -768,17 +901,20 @@
         row.title = k.title;
         if (k.run) {
           row.classList.add("act");
-          row.append(el("span", "go", "Open ↵"));
+          row.append(el("span", "go", k.runOnly ? "Run ↵" : "Open ↵"));
           row._zcRun = k.run;
+          row._zcRunOnly = !!k.runOnly;
+          if (k.runOnly) row.classList.add("runonly");
           row._zcConfirm = k.confirm;
           // what Enter may pick on its own (see filter)
           row._zcWords = (k.pick ?? `${k.title} ${k.also ?? ""}`).toLowerCase().split(/[^\p{L}\p{N}:+-]+/u).filter(Boolean);
           row.addEventListener("click", () => run(row));
-          row.addEventListener("mousemove", () => { if (sel !== row) select(row, false); });
+          row.addEventListener("mousemove", e => { if (pointerMoved(e) && sel !== row) select(row, false); });
           acts.push(row);
         }
         if (k.copy) {
           row.style.cursor = "pointer";
+          row._zcCopy = () => row.click();
           row.addEventListener("click", () => {
             try {
               Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(k.copy);
@@ -788,9 +924,16 @@
             }
           });
         }
+        if (!k.run && !k.info) {
+          // zen-custom's, Zia's and add-ons' keys: chosen with ↑ ↓ like the rest
+          row.addEventListener("mousemove", e => { if (pointerMoved(e) && sel !== row) select(row, false); });
+        }
+        row._zcOrder = rows.length;
+        row._zcTitle = k.title.toLowerCase();
         sec.append(row);
         rows.push(row);
       }
+      sec._zcOrder = list.children.length;
       list.append(sec);
     }
     const empty = el("div", "empty", "No shortcut matches that.");
@@ -799,7 +942,7 @@
 
     const foot = el("div", "foot", lastError || (browserFailed
       ? "Couldn't read Zen's own shortcuts this time; Zen settings > Keyboard shortcuts has the full list."
-      : "Type, then Enter opens the highlighted item. ↑ ↓ choose, Esc closes."));
+      : "Type, then Enter opens or runs the highlighted item. ↑ ↓ choose, Esc closes."));
     if (lastError) foot.classList.add("bad");
     lastError = null;
 
@@ -820,17 +963,39 @@
         row.hidden = !hit;
         if (hit) shown++;
       }
-      for (const sec of list.querySelectorAll("section")) {
-        sec.hidden = !sec.querySelector(".row:not([hidden])");
+      // best matches first: title starts with it, then whole words, then the rest
+      const score = row => {
+        if (!words.length || row.hidden) return 0;
+        const t = row._zcTitle;
+        if (t.startsWith(q)) return 4;
+        const tw = t.split(/[^\p{L}\p{N}]+/u);
+        if (words.every(w => tw.some(x => x.startsWith(w)))) return 3;
+        if (words.every(w => t.includes(w))) return 2;
+        return 1;
+      };
+      const sections = [...list.querySelectorAll("section")];
+      for (const sec of sections) {
+        const secRows = [...sec.querySelectorAll(".row")];
+        for (const r of secRows) r._zcScore = score(r);
+        secRows.sort((a, b) => (b._zcScore - a._zcScore) || (a._zcOrder - b._zcOrder));
+        sec.append(...secRows);
+        sec._zcScore = Math.max(0, ...secRows.map(r => r._zcScore));
+        sec.hidden = !secRows.some(r => !r.hidden);
       }
+      sections.sort((a, b) => (b._zcScore - a._zcScore) || (a._zcOrder - b._zcOrder));
+      list.prepend(...sections);
+      list.scrollTop = 0;
       empty.hidden = shown > 0;
-      count.textContent = words.length ? `${shown} found` : `${rows.length - acts.length - infos.length} shortcuts`;
+      count.textContent = words.length ? `${shown} found` : `${rows.filter(r => r._zcCaps.length).length} shortcuts`;
       if (!askedGitHub && infos.some(r => !r.hidden)) {
         askedGitHub = true;
         const mine = overlay;
         newest().then(n => {
           if (overlay !== mine) return; // closed meanwhile
-          for (const r of infos) r.querySelector(".sub").textContent = r._zcInfo.later(n);
+          for (const r of infos) {
+            r.querySelector(".sub").textContent = r._zcInfo.later(n);
+            r.classList.toggle("warn", !!r._zcInfo.warn?.(n));
+          }
         }).catch(() => {});
       }
       // Enter opens the first item whose words start with what you typed;
@@ -839,7 +1004,7 @@
       // left ("tab" alone, searching for tab shortcuts, picks nothing)
       let pick = null;
       if (!keyQuery && words.length) {
-        const fits = shownActs().filter(r => !r._zcConfirm && words.every(w => r._zcWords.some(x => x.startsWith(w))));
+        const fits = shownActs().filter(r => !r._zcConfirm && !r._zcRunOnly && words.every(w => r._zcWords.some(x => x.startsWith(w))));
         pick = fits.find(r => words.every(w => r._zcWords.includes(w))) ?? (fits.length === 1 ? fits[0] : null);
       }
       select(pick, false);
@@ -848,18 +1013,23 @@
     input.addEventListener("keydown", e => {
       if (e.key === "Enter" && sel) {
         e.preventDefault();
-        run(sel);
+        if (sel._zcRun) run(sel);
+        else if (sel._zcCopy) sel._zcCopy();
+        else {
+          foot.textContent = "This one only works by pressing its keys.";
+          foot.classList.remove("bad");
+        }
         return;
       }
-      // ↑ and ↓ move between the things to open while any are showing
-      const showing = shownActs();
+      // ↑ and ↓ move through every row that's showing
+      const showing = shownRows();
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && showing.length) {
         e.preventDefault();
         const i = showing.indexOf(sel);
         const next = e.key === "ArrowDown" ? showing[i + 1] : showing[i - 1];
         if (next) select(next);
         else {
-          // past the list of things to open: just scroll, with nothing chosen
+          // past the end: just scroll, with nothing chosen
           select(null);
           list.scrollBy(0, e.key === "ArrowDown" ? 40 : -40);
         }

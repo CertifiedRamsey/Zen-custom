@@ -159,9 +159,12 @@
       const pic = await window.tabPreviews?.get(tab);
       if (!pic || !el.isConnected) return;
       const c = h("canvas");
-      c.width = pic.width || pic.naturalWidth;
-      c.height = pic.height || pic.naturalHeight;
-      c.getContext("2d").drawImage(pic, 0, 0);
+      // drawn at card size, not full page size: about 10x less memory per card
+      const w = pic.width || pic.naturalWidth, ht = pic.height || pic.naturalHeight;
+      const scale = Math.min(1, 340 / w, 192 / ht);
+      c.width = Math.max(1, Math.round(w * scale));
+      c.height = Math.max(1, Math.round(ht * scale));
+      c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
       el.replaceChildren(c);
     } catch (e) {
       // No preview for this page; the favicon stays.

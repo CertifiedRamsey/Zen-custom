@@ -61,6 +61,11 @@ installer asks.
   and drawn by overriding `--identity-icon`/`--panel-item-icon` on
   `[data-usercontextid]` menu items (Firefox's createUserContextMenu).
   Tabs are left alone. Toggle: `zen-custom.container-emoji`.
+- `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
+  Zen (12 hours) and Sine (24 hours); intervals are prefs
+  `zen-custom.update-warning.<zen-custom|zen|sine>.hours`. When one is newer,
+  Sine's mod list shows an amber "Updates available" box and the Ctrl+,
+  version row turns amber. Toggle: `zen-custom.update-warning`.
 - `shortcut-guide.uc.js`: Ctrl+, opens a searchable panel of every
   shortcut. Zen's own (from a copy of Zen's about:keyboard groups) and
   Firefox's menu shortcuts are read key by key with their current binding,
