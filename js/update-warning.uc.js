@@ -1,17 +1,23 @@
 // ==UserScript==
 // @name           zen-custom: Update warning
-// @description    Turns zen-custom's Sine mod card amber when GitHub has a newer zen-custom.
+// @description    Flags newer zen-custom, Zen and Sine versions in amber: on Sine's mod list and in Ctrl+, > version.
 // @include        main
 // ==/UserScript==
 //
-// A minute after Zen starts, at most once every 5 days, this asks GitHub
-// for zen-custom's newest VERSION (one small text file). When it's newer
-// than the one installed, zen-custom's card in Sine's mod list (Settings >
-// Sine Mods) gets an amber outline and an "Update available" line, and the
-// zen-custom row in Ctrl+, > "version" turns amber too.
+// A minute after Zen starts, and then once an hour while it runs, this looks
+// at which checks are due and asks GitHub only for those:
+//   zen-custom  every 5 days   (its VERSION file)
+//   Zen         every 12 hours (Zen's latest release)
+//   Sine        every 24 hours (Sine's engine.json)
+// When one is newer than what's installed, Sine's mod list (Settings > Sine
+// Mods) shows an amber "Updates available" box, zen-custom's own card gets an
+// amber outline, and the matching row in Ctrl+, > "version" turns amber.
+// Your other Sine mods (Zia and the rest) Sine keeps up to date itself.
 //
-// Light: one timer at startup, then nothing. It only watches the settings
-// page while an update is waiting and that page is open.
+// Each interval is a pref, in hours: zen-custom.update-warning.zen-custom.hours
+// (120), .zen.hours (12), .sine.hours (24).
+// Light: one hourly timer that usually does nothing; the settings page is only
+// watched while an update is waiting and that page is open.
 // Switch off with zen-custom.update-warning = false.
 
 (() => {
@@ -22,104 +28,170 @@
   document.documentElement.setAttribute(loadedMark, "");
 
   const ON_PREF = "zen-custom.update-warning";
-  const NEWEST_PREF = "zen-custom.update-warning.newest"; // newest VERSION seen on GitHub
-  const CHECKED_PREF = "zen-custom.update-warning.checked"; // when, in seconds since 1970
-  const VERSION_URL = "https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/VERSION";
-  const EVERY_S = 5 * 24 * 60 * 60; // every 5 days
   const START_DELAY_MS = 60 * 1000;
+  const TICK_MS = 60 * 60 * 1000;
+  const HTML = "http://www.w3.org/1999/xhtml";
 
   const enabled = () => Services.prefs.getBoolPref(ON_PREF, true);
   const plain = v => String(v ?? "").trim().replace(/^v/, "");
-  const valid = v => /^\d+(\.\d+){0,3}$/.test(plain(v));
+  const valid = v => /^\d+(\.\d+){0,3}[a-z]*$/i.test(plain(v));
+  const readJSON = async (...parts) => IOUtils.readJSON(PathUtils.join(PathUtils.profileDir, "chrome", ...parts));
+  const getJSON = async url => {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000), cache: "no-store" });
+    if (!response.ok) throw new Error(`GitHub said ${response.status}`);
+    return response.json();
+  };
 
-  let installed = null; // set once; it only changes with a reinstall and restart
-  async function installedVersion() {
-    if (installed !== null) return installed;
-    try {
-      const path = PathUtils.join(PathUtils.profileDir, "chrome", "sine-mods", "mods.json");
-      installed = plain((await IOUtils.readJSON(path))?.["zen-custom"]?.version);
-    } catch {
-      installed = "";
+  // what to check, how often by default, where the newest is, and what's installed
+  const SOURCES = [
+    {
+      id: "zen-custom", label: "zen-custom", hours: 120,
+      how: "close Zen and run the update command",
+      newest: async () => {
+        const response = await fetch(
+          `https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/VERSION?t=${Date.now()}`,
+          { signal: AbortSignal.timeout(10000), cache: "no-store" });
+        if (!response.ok) throw new Error(`GitHub said ${response.status}`);
+        return (await response.text()).slice(0, 40);
+      },
+      installed: async () => (await readJSON("sine-mods", "mods.json"))?.["zen-custom"]?.version,
+    },
+    {
+      id: "zen", label: "Zen", hours: 12,
+      how: "Zen downloads it by itself; restart Zen to finish",
+      newest: async () => (await getJSON("https://api.github.com/repos/zen-browser/desktop/releases/latest")).tag_name,
+      installed: async () => window.AppConstants?.MOZ_APP_VERSION_DISPLAY || Services.appinfo.version,
+    },
+    {
+      id: "sine", label: "Sine", hours: 24,
+      how: "Sine installs it by itself when Zen restarts",
+      newest: async () => {
+        const branch = Services.prefs.getBoolPref("sine.is-cosine", false) ? "cosine" : "main";
+        return (await getJSON(`https://raw.githubusercontent.com/CosmoCreeper/Sine/${branch}/engine.json?t=${Date.now()}`))
+          ?.updates?.[0]?.version;
+      },
+      installed: async () => (await readJSON("JS", "engine.json"))?.version,
+    },
+  ];
+  const prefOf = (s, key) => `${ON_PREF}.${s.id}.${key}`;
+  // Sine writes its versions as 2.3.4.1c (c = its "Cosine" builds)
+  const comparable = (s, v) => (s.id === "sine" ? plain(v).replace(/c$/i, "") : plain(v));
+
+  const installedCache = new Map(); // these only change with a restart or reinstall
+  async function installed(s) {
+    if (!installedCache.has(s.id)) {
+      let v = "";
+      try { v = plain(await s.installed()); } catch {}
+      installedCache.set(s.id, v);
     }
-    return installed;
+    return installedCache.get(s.id);
   }
 
-  // what's newer, or null
+  // the updates waiting, as [{ id, label, have, newest, how }]
   async function waiting() {
-    if (!enabled()) return null;
-    const newest = plain(Services.prefs.getStringPref(NEWEST_PREF, ""));
-    const have = await installedVersion();
-    if (!valid(newest) || !valid(have)) return null;
-    try {
-      return Services.vc.compare(have, newest) < 0 ? { have, newest } : null;
-    } catch {
-      return null;
+    if (!enabled()) return [];
+    const out = [];
+    for (const s of SOURCES) {
+      const newest = plain(Services.prefs.getStringPref(prefOf(s, "newest"), ""));
+      const have = await installed(s);
+      if (!valid(newest) || !valid(have)) continue;
+      try {
+        if (Services.vc.compare(comparable(s, have), comparable(s, newest)) < 0) {
+          out.push({ id: s.id, label: s.label, have, newest, how: s.how });
+        }
+      } catch {}
     }
+    return out;
   }
   // the Ctrl+, guide asks this
   window.zcUpdateWarning = { waiting };
 
-  async function check() {
+  async function checkDue() {
+    if (!enabled()) return;
     const now = Math.floor(Date.now() / 1000);
-    const last = Services.prefs.getIntPref(CHECKED_PREF, 0);
-    if (now - last < EVERY_S && last <= now) return; // checked lately, maybe by another window
-    Services.prefs.setIntPref(CHECKED_PREF, now); // claim it, so other windows don't ask too
-    try {
-      const response = await fetch(`${VERSION_URL}?t=${Date.now()}`, { signal: AbortSignal.timeout(10000), cache: "no-store" });
-      if (!response.ok) throw new Error(`GitHub said ${response.status}`);
-      const text = plain((await response.text()).slice(0, 40));
-      if (valid(text)) Services.prefs.setStringPref(NEWEST_PREF, text);
-    } catch (e) {
-      console.warn("[zen-custom update warning] Couldn't check GitHub:", e);
-      Services.prefs.setIntPref(CHECKED_PREF, now - EVERY_S + 60 * 60); // try again in an hour
-    }
+    await Promise.all(SOURCES.map(async s => {
+      const every = Math.max(1, Services.prefs.getIntPref(prefOf(s, "hours"), s.hours)) * 3600;
+      const last = Services.prefs.getIntPref(prefOf(s, "checked"), 0);
+      if (now - last < every && last <= now) return; // checked lately, maybe by another window
+      Services.prefs.setIntPref(prefOf(s, "checked"), now); // claim it, so other windows don't ask too
+      try {
+        const v = plain(await s.newest());
+        if (valid(v)) Services.prefs.setStringPref(prefOf(s, "newest"), v);
+      } catch (e) {
+        console.warn(`[zen-custom update warning] Couldn't check ${s.label}:`, e);
+        Services.prefs.setIntPref(prefOf(s, "checked"), now - every + 3600); // try again in an hour
+      }
+    }));
   }
 
-  // ---------- Sine's mod card ----------
+  // ---------- Sine's mod list ----------
 
   const STYLE = `
+    #zc-updates-box { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; border: 2px solid #e0a020;
+      background: light-dark(rgba(224,160,32,.08), rgba(224,160,32,.10)); }
+    #zc-updates-box b { display: block; margin-bottom: 4px; color: light-dark(#9a5b00, #f2b84b); }
+    #zc-updates-box div { font-size: 12.5px; line-height: 1.5; }
     .sineItem[zc-outdated] { outline: 2px solid #e0a020 !important; outline-offset: -2px; border-radius: 8px; }
     .sineItem[zc-outdated] .zc-update-line { display: block; margin-top: 4px; font-size: 12px; font-weight: 600;
       color: light-dark(#9a5b00, #f2b84b); }
   `;
 
   const watched = new WeakSet();
-  const pages = new Set(); // weak refs to marked settings pages, cleared when switched off
+  const pages = new Set(); // weak refs to marked settings pages, cleared when nothing waits
+  function unmark(doc) {
+    doc?.getElementById("zc-updates-box")?.remove();
+    const card = doc?.querySelector(".sineItem[zc-outdated]");
+    card?.removeAttribute("zc-outdated");
+    card?.querySelector(".zc-update-line")?.remove();
+  }
   function unmarkAll() {
-    for (const ref of pages) {
-      const doc = ref.get();
-      const card = doc?.querySelector('.sineItem[zc-outdated]');
-      card?.removeAttribute("zc-outdated");
-      card?.querySelector(".zc-update-line")?.remove();
-    }
+    for (const ref of pages) unmark(ref.get());
     pages.clear();
   }
-  function markCard(doc, info) {
-    const card = doc.querySelector('#sineModsList .sineItem[mod-id="zen-custom"]');
-    if (!card || card.hasAttribute("zc-outdated")) return;
+
+  function mark(doc, list) {
+    const modsList = doc.getElementById("sineModsList");
+    if (!modsList) return;
     if (!doc.getElementById("zc-update-warning-style")) {
-      const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+      const style = doc.createElementNS(HTML, "style");
       style.id = "zc-update-warning-style";
       style.textContent = STYLE;
       (doc.head || doc.documentElement).append(style);
     }
-    card.setAttribute("zc-outdated", "");
-    const line = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
-    line.className = "zc-update-line";
-    line.textContent = `Update available: ${info.have} → ${info.newest}. Close Zen and run the update command.`;
-    (card.querySelector(".sineItemContent") || card).append(line);
+    if (!doc.getElementById("zc-updates-box")) {
+      const box = doc.createElementNS(HTML, "div");
+      box.id = "zc-updates-box";
+      const title = doc.createElementNS(HTML, "b");
+      title.textContent = "Updates available";
+      box.append(title);
+      for (const u of list) {
+        const line = doc.createElementNS(HTML, "div");
+        line.textContent = `${u.label} ${u.have} → ${u.newest}: ${u.how}.`;
+        box.append(line);
+      }
+      modsList.before(box);
+    }
+    const mine = list.find(u => u.id === "zen-custom");
+    const card = mine && modsList.querySelector('.sineItem[mod-id="zen-custom"]');
+    if (card && !card.hasAttribute("zc-outdated")) {
+      card.setAttribute("zc-outdated", "");
+      const line = doc.createElementNS(HTML, "span");
+      line.className = "zc-update-line";
+      line.textContent = `Update available: ${mine.have} → ${mine.newest}. Close Zen and run the update command.`;
+      (card.querySelector(".sineItemContent") || card).append(line);
+    }
   }
 
   async function watchSettings(doc) {
     if (!doc || watched.has(doc) || !doc.documentURI?.startsWith("about:preferences")) return;
-    const info = await waiting();
-    if (!info) return;
+    const list = await waiting();
+    if (!list.length) return;
     watched.add(doc);
     pages.add(Cu.getWeakReference(doc));
     const start = () => {
-      markCard(doc, info);
+      mark(doc, list);
       // Sine builds its list when its page is opened, and rebuilds it after changes
-      const observer = new doc.defaultView.MutationObserver(() => markCard(doc, info));
+      const observer = new doc.defaultView.MutationObserver(() => mark(doc, list));
       observer.observe(doc.documentElement, { childList: true, subtree: true });
       doc.defaultView.addEventListener("pagehide", () => observer.disconnect(), { once: true });
     };
@@ -128,7 +200,7 @@
   }
 
   // settings pages opened in this window, while an update is waiting
-  const observer = {
+  const docObserver = {
     observe(doc) {
       try {
         if (doc?.defaultView?.browsingContext?.topChromeWindow === window) watchSettings(doc);
@@ -136,33 +208,53 @@
     },
   };
   let observing = false;
+  let lastKey = "";
   async function refresh() {
-    const info = await waiting();
-    if (info && !observing) {
-      Services.obs.addObserver(observer, "document-element-inserted");
+    const list = await waiting();
+    const key = list.map(u => `${u.id}:${u.newest}`).join(",");
+    if (key !== lastKey) { // what waits changed: redraw open pages next time they're seen
+      lastKey = key;
+      unmarkAll();
+      if (observing) {
+        Services.obs.removeObserver(docObserver, "document-element-inserted");
+        observing = false;
+      }
+    }
+    if (list.length && !observing) {
+      Services.obs.addObserver(docObserver, "document-element-inserted");
       observing = true;
       for (const browser of gBrowser.browsers) {
-        if (browser.currentURI?.spec.startsWith("about:preferences") && !browser.isRemoteBrowser) {
-          watchSettings(browser.contentDocument);
+        const doc = !browser.isRemoteBrowser && browser.currentURI?.spec.startsWith("about:preferences") && browser.contentDocument;
+        if (doc) {
+          watched.delete(doc);
+          watchSettings(doc);
         }
       }
-    } else if (!info && observing) {
-      Services.obs.removeObserver(observer, "document-element-inserted");
-      observing = false;
-      unmarkAll();
     }
   }
 
-  const prefObserver = { observe: () => refresh() };
-  Services.prefs.addObserver(ON_PREF, prefObserver); // also catches .newest
+  let refreshQueued = false;
+  const prefObserver = {
+    observe(_s, _t, name) {
+      // ignore the "checked" stamps; react to on/off and new versions
+      if (name.endsWith(".checked") || refreshQueued) return;
+      refreshQueued = true;
+      Promise.resolve().then(() => { refreshQueued = false; refresh(); });
+    },
+  };
+  Services.prefs.addObserver(ON_PREF, prefObserver); // prefix: also catches the .newest prefs
+
+  let tick = null;
   const startTimer = setTimeout(async () => {
-    if (enabled()) await check();
+    await checkDue();
     refresh();
+    tick = setInterval(checkDue, TICK_MS); // only fetches what's due
   }, START_DELAY_MS);
 
   window.addEventListener("unload", () => {
     clearTimeout(startTimer);
+    clearInterval(tick);
     Services.prefs.removeObserver(ON_PREF, prefObserver);
-    if (observing) Services.obs.removeObserver(observer, "document-element-inserted");
+    if (observing) Services.obs.removeObserver(docObserver, "document-element-inserted");
   }, { once: true });
 })();

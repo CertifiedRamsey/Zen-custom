@@ -43,4 +43,7 @@ user_pref("zen-custom.space-keys.send", true);
 user_pref("zen-custom.shortcut-guide", true);
 user_pref("zen-custom.container-emoji", true);
 user_pref("zen-custom.update-warning", true);
+user_pref("zen-custom.update-warning.zen-custom.hours", 120);
+user_pref("zen-custom.update-warning.zen.hours", 12);
+user_pref("zen-custom.update-warning.sine.hours", 24);
 user_pref("zen-custom.fake-terminal", true);

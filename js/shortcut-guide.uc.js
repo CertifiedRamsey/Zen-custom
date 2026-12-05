@@ -514,6 +514,15 @@
     }
   }
 
+  async function installedSine() {
+    try {
+      const path = PathUtils.join(PathUtils.profileDir, "chrome", "JS", "engine.json");
+      return String((await IOUtils.readJSON(path))?.version ?? "unknown");
+    } catch {
+      return "unknown";
+    }
+  }
+
   function installedZen() {
     let version = null;
     try { version = window.AppConstants?.MOZ_APP_VERSION_DISPLAY; } catch {}
@@ -535,8 +544,10 @@
       get(`${ZC_VERSION_URL}?t=${Date.now()}`).then(r => r.text()).then(t => { out.zc = t.trim(); }),
       get(ZC_COMMITS_URL).then(r => r.json()).then(j => { out.zcDate = new Date(j[0].commit.committer.date); }),
       get(ZEN_RELEASE_URL).then(r => r.json()).then(j => { out.zen = j.tag_name; out.zenDate = new Date(j.published_at); }),
+      get(`https://raw.githubusercontent.com/CosmoCreeper/Sine/${Services.prefs.getBoolPref("sine.is-cosine", false) ? "cosine" : "main"}/engine.json?t=${Date.now()}`)
+        .then(r => r.json()).then(j => { out.sine = j?.updates?.[0]?.version; }),
     ].map(p => p.catch(e => console.warn("[zen-custom shortcut guide] Couldn't check GitHub:", e))));
-    if (out.zc && out.zcDate && out.zen) newestCache = out; // anything missing is asked again next time
+    if (out.zc && out.zcDate && out.zen && out.sine) newestCache = out; // anything missing is asked again next time
     return out;
   }
 
@@ -548,13 +559,16 @@
   function newestText(have, latest, date, how) {
     if (!latest) return "Couldn't check GitHub for the newest";
     const cmp = compareVersions(have, latest);
-    if (cmp === 0) return `Up to date (newest is ${latest}, ${day(date)})`;
-    if (cmp > 0) return `Newer than GitHub's ${latest} (${day(date)})`;
-    return `Newest is ${latest} (${day(date)}): ${how}`;
+    const when = date ? `, ${day(date)}` : "";
+    if (cmp === 0) return `Up to date (newest is ${latest}${when})`;
+    if (cmp > 0) return `Newer than GitHub's ${latest}${date ? ` (${day(date)})` : ""}`;
+    return `Newest is ${latest}${date ? ` (${day(date)})` : ""}: ${how}`;
   }
 
   async function versionRows() {
-    const zc = await installedZenCustom();
+    const [zc, sine] = await Promise.all([installedZenCustom(), installedSine()]);
+    const warnOn = () => pref("zen-custom.update-warning");
+    const sinePlain = v => plain(v).replace(/c$/i, "");
     const zen = installedZen();
     const firefox = zen.firefox && !sameVersion(zen.firefox, zen.version) ? ` (Firefox ${zen.firefox})` : "";
     const also = "version versions update updated updates uptodate latest";
@@ -562,9 +576,13 @@
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
         later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command"),
         // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
-        warn: n => !!n.zc && zc.version !== "unknown" && pref("zen-custom.update-warning") && compareVersions(zc.version, n.zc) < 0 },
+        warn: n => !!n.zc && zc.version !== "unknown" && warnOn() && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
-        later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it") },
+        later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it"),
+        warn: n => !!n.zen && warnOn() && compareVersions(zen.version, n.zen) < 0 },
+      { title: `Sine ${sine}`, also, info: true,
+        later: n => newestText(sinePlain(sine), n.sine && sinePlain(n.sine), null, "Sine installs it when Zen restarts"),
+        warn: n => !!n.sine && sine !== "unknown" && warnOn() && compareVersions(sinePlain(sine), sinePlain(n.sine)) < 0 },
     ];
   }
 
