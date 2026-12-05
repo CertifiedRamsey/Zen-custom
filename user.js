@@ -26,9 +26,6 @@ user_pref("zen-custom.pdf-night.strength", 90);
 // Zen setting: new tabs (Ctrl+T, +) open at the bottom of the space.
 // Also moves the + New Tab button to the bottom.
 user_pref("zen.view.show-newtab-button-top", false);
-// Less RAM: at most 4 processes for web pages (Firefox uses 8). A very heavy
-// page can slow the tabs sharing its process. Change it in about:config.
-user_pref("dom.ipc.processCount", 4);
 
 // Extras, off until wanted
 user_pref("zen-custom.compact-tabs", false);
