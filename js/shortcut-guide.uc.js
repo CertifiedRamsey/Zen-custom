@@ -315,6 +315,32 @@
     }
   }
 
+  // Every tab back to the default zoom, in every space and window. Sleeping tabs aren't
+  // woken: their site's saved zoom is cleared, so they open at the default.
+  async function resetZoomAllTabs() {
+    const ZOOM_PREF = "browser.content.full-zoom";
+    const done = [];
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      if (win.closed || !win.gBrowser || !win.FullZoom) continue;
+      const priv = win.PrivateBrowsingUtils?.isWindowPrivate(win) ?? false;
+      const ctx = priv ? Cu.createPrivateLoadContext() : Cu.createLoadContext();
+      for (const tab of win.gBrowser.tabs) {
+        const browser = tab.linkedBrowser;
+        if (!browser || tab.closing) continue;
+        if (tab.linkedPanel && !tab.hasAttribute("pending")) {
+          done.push(Promise.resolve(win.FullZoom.reset(browser)).then(() => win.FullZoom.resetScalingZoom?.(browser)).catch(() => {}));
+          continue;
+        }
+        let url = "";
+        try { url = win.SessionStore.getLazyTabValue(tab, "url") || ""; } catch {}
+        if (!/^https?:/.test(url)) continue;
+        done.push(new Promise(resolve => Services.contentPrefs2.removeByDomainAndName(url, ZOOM_PREF, ctx,
+          { handleResult() {}, handleError() {}, handleCompletion: resolve })));
+      }
+    }
+    await Promise.all(done);
+  }
+
   // Zen's settings window (Zen 1.24+), optionally on one page of it
   function zenSettings() {
     try {
@@ -424,6 +450,7 @@
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
       } }],
+      ["Open", "Reset zoom on all tabs", "zoom reset 100% percent size bigger smaller text page all tabs", { ok: () => !!window.FullZoom?.reset, run: resetZoomAllTabs }],
       ["Open", "Restart Zen", "restart relaunch reboot", { ok: always, run: restartZen, confirm: "Press Enter or click again to restart Zen" }],
 
       ["Spaces and containers", "New space", "new space create workspace", command("cmd_zenOpenWorkspaceCreation")],
@@ -529,7 +556,9 @@
     const also = "version versions update updated updates uptodate latest";
     return [
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
-        later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command") },
+        later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command"),
+        // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
+        warn: n => !!n.zc && pref("zen-custom.update-warning") && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
         later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it") },
     ];
@@ -577,6 +606,8 @@
     #zc-keys-guide .row.info { flex-wrap: wrap; row-gap: 2px; }
     #zc-keys-guide .row.info .t { white-space: normal; }
     #zc-keys-guide .row.info .sub { flex-basis: 100%; max-width: none; white-space: normal; }
+    #zc-keys-guide .row.info.warn { box-shadow: inset 3px 0 0 #e0a020; }
+    #zc-keys-guide .row.info.warn .sub { color: light-dark(#9a5b00, #f2b84b); font-weight: 600; }
     #zc-keys-guide .row .ico { flex: none; width: 16px; height: 16px; margin-right: -8px;
       -moz-context-properties: fill; fill: currentColor; }
     #zc-keys-guide .act.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
@@ -830,7 +861,10 @@
         const mine = overlay;
         newest().then(n => {
           if (overlay !== mine) return; // closed meanwhile
-          for (const r of infos) r.querySelector(".sub").textContent = r._zcInfo.later(n);
+          for (const r of infos) {
+            r.querySelector(".sub").textContent = r._zcInfo.later(n);
+            r.classList.toggle("warn", !!r._zcInfo.warn?.(n));
+          }
         }).catch(() => {});
       }
       // Enter opens the first item whose words start with what you typed;
