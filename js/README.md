@@ -61,6 +61,10 @@ installer asks.
   and drawn by overriding `--identity-icon`/`--panel-item-icon` on
   `[data-usercontextid]` menu items (Firefox's createUserContextMenu).
   Tabs are left alone. Toggle: `zen-custom.container-emoji`.
+- `memory-guard.uc.js`: every 5 minutes, reloads hidden WhatsApp Web tabs over
+  700 MB and sleeps other hidden tabs over 1 GB, once you haven't looked at
+  them for 10 minutes. Never touches tabs on screen, playing, sharing or in
+  Patient containers. Toggle: `zen-custom.memory-guard`.
 - `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
   Zen (12 hours) and Sine (24 hours); intervals are prefs
   `zen-custom.update-warning.<zen-custom|zen|sine>.hours`. When one is newer,
