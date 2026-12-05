@@ -58,6 +58,7 @@
   const isAsleep = tab => !tab.linkedPanel || tab.hasAttribute("pending") || tab.hasAttribute("discarded");
   // a space locked with Zen's space lock (Zen 1.25.1+) keeps its tabs out, as Zen's own Ctrl+Tab does
   const locked = tab => {
+    if (!Services.prefs.getBoolPref("zen.spaces.lock.enabled", false)) return false;
     try { return !!window.gZenWorkspaces?.isSpaceLocked?.(tab.getAttribute("zen-workspace-id")); } catch (e) { return false; }
   };
   const usable = tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !locked(tab);
