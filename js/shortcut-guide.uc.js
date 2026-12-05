@@ -98,7 +98,7 @@
         ["Tab Monitor (other key)", "Ctrl+Alt+M"]);
     }
     if (pref("zen-custom.pdf-night")) {
-      list.push(["Night mode for PDFs", "Alt+N"]);
+      list.push(["Night mode for PDFs (on a PDF)", "Alt+N"]);
     }
     if (pref("zen-custom.fake-terminal")) {
       list.push(["Fake coding screen over Zen (screensaver)", "Ctrl+Alt+L"],
@@ -439,14 +439,17 @@
       } }],
       ["Open", "Add-ons and extensions", "addons add-ons extensions", { ...command("Tools:Addons"), key: "key_openAddons" }],
       ["Open", "Clear browsing data (cookies, cache, history)", "clear cookies cache wipe", { ...command("Tools:Sanitize"), key: "key_sanitize" }],
+      ["Open", "Zen settings: General", "general startup settings", settingsPage("general")],
       ["Open", "Zen settings: Look and feel", "appearance look feel theme colours colors", settingsPage("appearance")],
       ["Open", "Zen settings: Tabs", "tabs settings", settingsPage("tabs")],
       ["Open", "Zen settings: Links", "links settings", settingsPage("links")],
       ["Open", "Zen settings: Search engine", "search engine settings google", settingsPage("search")],
       ["Open", "Zen settings: Keyboard shortcuts (change them)", "keyboard shortcuts keys change rebind", settingsPage("shortcuts")],
+      ["Open", "Zen settings: Language", "language languages spelling dictionary", settingsPage("language")],
+      ["Open", "Zen settings: Advanced", "advanced settings", settingsPage("advanced")],
       // Zen 1.25 dropped its own Privacy page and links to Firefox's; this opens that on 1.24 too
       ["Open", "Privacy settings", "zen settings privacy security permissions cookies", { ok: always, run: () => openPreferences("panePrivacy") }],
-      ["Open", "Advanced settings (about:config)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
+      ["Open", "about:config (every hidden setting)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
       } }],
@@ -690,18 +693,19 @@
     cancelled = false;
     returnFocus = document.commandDispatcher?.focusedElement ?? null;
     try {
-      const browser = await browserShortcuts();
+      // the slow parts (Zen's and Firefox's keys, add-ons, the installed
+      // version) are read at the same time, so the panel opens sooner
+      const [browser, versions, addons] = await Promise.all([browserShortcuts(), versionRows(), addonShortcuts()]);
       const sections = [];
       for (const [label, title, also, how] of openItems()) {
         let sec = sections.find(s => s.label === label);
         if (!sec) sections.push(sec = { label, keys: [] });
         sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, shortcut: how.key ? readKey(how.key) : null });
       }
-      sections.push({ label: "Version", keys: await versionRows() });
+      sections.push({ label: "Version", keys: versions });
       sections.push({ label: "zen-custom", keys: ourShortcuts(), mine: true });
       const zia = ziaShortcuts();
       if (zia.length) sections.push({ label: "Zia", keys: zia });
-      const addons = await addonShortcuts();
       if (addons.length) sections.push({ label: "Add-ons", keys: addons });
       if (browser) sections.push(...browser);
       if (!cancelled) build(sections, !browser);
