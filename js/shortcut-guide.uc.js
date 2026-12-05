@@ -62,6 +62,9 @@
       skip.add("key_selectLastTab");
     }
     if (pref("zen-custom.tab-monitor")) skip.add("key_aboutProcesses"); // Shift+Esc
+    // Zen 1.25.1 put "open settings" on Ctrl+, too; this guide keeps the key
+    // (Zen settings is its first row), so that shortcut isn't listed
+    if (pref(PREF)) skip.add("key_preferences");
     return skip;
   }
 
@@ -419,6 +422,9 @@
       ["Spaces and containers", "Change this space's icon", "space icon emoji workspace", spacesOn(command("cmd_zenChangeWorkspaceIcon"))],
       ["Spaces and containers", "All spaces (Library)", "manage spaces workspaces library", { ...command("cmd_zenManageWorkspaces"),
         ok: () => hasCommand("cmd_zenManageWorkspaces") && Services.prefs.getBoolPref("zen.library.enabled", true) }],
+      // Zen 1.25.1 space lock (Twilight only for now); hidden until Zen turns it on
+      ["Spaces and containers", "Lock or unlock this space", "lock unlock space password protect workspace", spacesOn({ ...command("cmd_zenToggleSpaceLock"), ok: () => hasCommand("cmd_zenToggleSpaceLock") && pref("zen.spaces.lock.enabled", false) })],
+      ["Spaces and containers", "Lock all locked spaces now", "lock spaces now away", spacesOn({ ...command("cmd_zenLockSpacesNow"), ok: () => hasCommand("cmd_zenLockSpacesNow") && pref("zen.spaces.lock.enabled", false) })],
       ["Spaces and containers", "Space routing (which sites open in which space)", "space routing routes rules", command("cmd_zenOpenSpaceRoutingSettings")],
       ["Spaces and containers", "New folder", "new folder group", command("cmd_zenOpenFolderCreation")],
       ["Spaces and containers", "Containers (edit, reorder, delete)", "containers manage edit settings", { ok: () => containersOn() && !!zenSettings(), run: () => zenSettings().open("containers") }],

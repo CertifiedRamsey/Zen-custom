@@ -56,7 +56,11 @@
   }
 
   const isAsleep = tab => !tab.linkedPanel || tab.hasAttribute("pending") || tab.hasAttribute("discarded");
-  const usable = tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab");
+  // a space locked with Zen's space lock (Zen 1.25.1+) keeps its tabs out, as Zen's own Ctrl+Tab does
+  const locked = tab => {
+    try { return !!window.gZenWorkspaces?.isSpaceLocked?.(tab.getAttribute("zen-workspace-id")); } catch (e) { return false; }
+  };
+  const usable = tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !locked(tab);
 
   function ordered(tabs) {
     // lastAccessed is Infinity for the selected tab, so it stays first.
