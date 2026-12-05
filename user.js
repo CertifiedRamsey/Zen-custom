@@ -46,4 +46,7 @@ user_pref("zen-custom.update-warning", true);
 user_pref("zen-custom.update-warning.zen-custom.hours", 120);
 user_pref("zen-custom.update-warning.zen.hours", 12);
 user_pref("zen-custom.update-warning.sine.hours", 24);
+user_pref("zen-custom.memory-guard", true);
+user_pref("zen-custom.memory-guard.sleep-mb", 1000);
+user_pref("zen-custom.memory-guard.idle-min", 10);
 user_pref("zen-custom.fake-terminal", true);

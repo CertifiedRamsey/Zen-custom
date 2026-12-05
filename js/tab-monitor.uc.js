@@ -259,6 +259,12 @@
     }
 
     frag.append(h("div", { class: "foot", text: `Zen itself, extensions and graphics: ${fmtMem(data.zenMem)} · CPU ${fmtCpu(data.zenCpu)}. Click a tab to go to it, hover it to put it to sleep.` }));
+    // what the memory guard (memory-guard.uc.js) did last
+    const last = window.zcMemoryGuard?.log?.[0];
+    if (last) {
+      const mins = Math.max(0, Math.round((Date.now() - last.at) / 60000));
+      frag.append(h("div", { class: "foot", text: `Memory guard ${last.action === "reload" ? "reloaded" : "put to sleep"} “${last.title}” (${last.mb} MB) ${mins ? `${mins} min ago` : "just now"}.` }));
+    }
     root.replaceChildren(frag);
   }
 
