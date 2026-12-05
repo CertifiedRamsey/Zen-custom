@@ -61,7 +61,7 @@ installer asks.
   and drawn by overriding `--identity-icon`/`--panel-item-icon` on
   `[data-usercontextid]` menu items (Firefox's createUserContextMenu).
   Tabs are left alone. Toggle: `zen-custom.container-emoji`.
-- `update-warning.uc.js`: a minute after start, at most every 12 hours, reads
+- `update-warning.uc.js`: a minute after start, at most every 5 days, reads
   zen-custom's VERSION on GitHub. When it's newer than the installed one, the
   zen-custom card in Sine's mod list and the Ctrl+, version row turn amber.
   Toggle: `zen-custom.update-warning`.

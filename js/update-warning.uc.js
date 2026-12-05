@@ -4,7 +4,7 @@
 // @include        main
 // ==/UserScript==
 //
-// A minute after Zen starts, at most once every 12 hours, this asks GitHub
+// A minute after Zen starts, at most once every 5 days, this asks GitHub
 // for zen-custom's newest VERSION (one small text file). When it's newer
 // than the one installed, zen-custom's card in Sine's mod list (Settings >
 // Sine Mods) gets an amber outline and an "Update available" line, and the
@@ -25,7 +25,7 @@
   const NEWEST_PREF = "zen-custom.update-warning.newest"; // newest VERSION seen on GitHub
   const CHECKED_PREF = "zen-custom.update-warning.checked"; // when, in seconds since 1970
   const VERSION_URL = "https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/VERSION";
-  const EVERY_S = 12 * 60 * 60;
+  const EVERY_S = 5 * 24 * 60 * 60; // every 5 days
   const START_DELAY_MS = 60 * 1000;
 
   const enabled = () => Services.prefs.getBoolPref(ON_PREF, true);
