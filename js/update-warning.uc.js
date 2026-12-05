@@ -242,6 +242,7 @@
   };
   Services.prefs.addObserver(ON_PREF, prefObserver); // prefix: also catches the .newest prefs
 
+  refresh(); // a newer version found earlier shows straight away
   let tick = null;
   const startTimer = setTimeout(async () => {
     await checkDue();

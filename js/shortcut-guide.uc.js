@@ -369,7 +369,9 @@
         const run = typeof a.command === "function"
           ? () => a.command(window)
           : () => runCommand(a.command);
-        out.push(["Zen actions", label, `${name.replace(/-/g, " ")} zen action`, { ok: always, run, icon: a.icon }]);
+        // ones that close or change the current tab run only when chosen, never by typing alone
+        const careful = /^(close-tab|unpin-tab|remove-from-essentials|reset-pinned-tab)$/.test(name);
+        out.push(["Zen actions", label, `${name.replace(/-/g, " ")} zen action`, { ok: always, run, icon: a.icon, runOnly: careful }]);
       } catch {}
     }
     return out;
@@ -384,6 +386,13 @@
     const cmdId = key.getAttribute("command");
     const cmd = cmdId && document.getElementById(cmdId);
     if (cmd?.getAttribute("disabled") === "true") throw new Error("not available right now");
+    if (!cmdId && !key.hasAttribute("oncommand")) {
+      // Edit menu keys (undo, copy, paste ...) work through their menu item
+      const item = document.querySelector(`menuitem[key="${id}"]`);
+      if (!item) throw new Error("this one only works by pressing its keys");
+      item.doCommand();
+      return;
+    }
     key.doCommand();
   }
 
@@ -764,7 +773,7 @@
       for (const [label, title, also, how] of [...openItems(), ...zenActions()]) {
         let sec = sections.find(s => s.label === label);
         if (!sec) sections.push(sec = { label, keys: [] });
-        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, shortcut: how.key ? readKey(how.key) : null });
+        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, runOnly: how.runOnly, shortcut: how.key ? readKey(how.key) : null });
       }
       sections.push({ label: "Version", keys: versions });
       sections.push({ label: "zen-custom", keys: ourShortcuts(), mine: true });
@@ -776,6 +785,9 @@
         for (const sec of browser) {
           for (const k of sec.keys) {
             if (!k.keyId) continue;
+            const keyEl = document.getElementById(k.keyId);
+            if (!keyEl?.getAttribute("command") && !keyEl?.hasAttribute("oncommand") &&
+              !document.querySelector(`menuitem[key="${k.keyId}"]`)) continue;
             k.run = () => runKey(k.keyId);
             k.runOnly = true; // only when chosen, never picked by typing alone
             if (KEY_CONFIRM.has(k.keyId)) k.confirm = `Press Enter or click again to ${k.title.toLowerCase()}`;
@@ -822,6 +834,15 @@
       if (!row) return;
       row.classList.add("sel");
       if (scroll) row.scrollIntoView({ block: "nearest" });
+    };
+    // Gecko sends mousemove when rows slide under a resting pointer (search
+    // reorders them); only a real move of the mouse should change the choice
+    let lastPointer = null;
+    const pointerMoved = e => {
+      // the first one only notes where the pointer rests
+      const moved = !!lastPointer && (lastPointer[0] !== e.screenX || lastPointer[1] !== e.screenY);
+      lastPointer = [e.screenX, e.screenY];
+      return moved;
     };
     // in the order they're shown (search reorders them)
     const shownActs = () => [...list.querySelectorAll(".row.act")].filter(r => !r.hidden && !r.closest("section").hidden);
@@ -888,11 +909,12 @@
           // what Enter may pick on its own (see filter)
           row._zcWords = (k.pick ?? `${k.title} ${k.also ?? ""}`).toLowerCase().split(/[^\p{L}\p{N}:+-]+/u).filter(Boolean);
           row.addEventListener("click", () => run(row));
-          row.addEventListener("mousemove", () => { if (sel !== row) select(row, false); });
+          row.addEventListener("mousemove", e => { if (pointerMoved(e) && sel !== row) select(row, false); });
           acts.push(row);
         }
         if (k.copy) {
           row.style.cursor = "pointer";
+          row._zcCopy = () => row.click();
           row.addEventListener("click", () => {
             try {
               Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(k.copy);
@@ -904,7 +926,7 @@
         }
         if (!k.run && !k.info) {
           // zen-custom's, Zia's and add-ons' keys: chosen with ↑ ↓ like the rest
-          row.addEventListener("mousemove", () => { if (sel !== row) select(row, false); });
+          row.addEventListener("mousemove", e => { if (pointerMoved(e) && sel !== row) select(row, false); });
         }
         row._zcOrder = rows.length;
         row._zcTitle = k.title.toLowerCase();
@@ -992,6 +1014,7 @@
       if (e.key === "Enter" && sel) {
         e.preventDefault();
         if (sel._zcRun) run(sel);
+        else if (sel._zcCopy) sel._zcCopy();
         else {
           foot.textContent = "This one only works by pressing its keys.";
           foot.classList.remove("bad");
