@@ -62,6 +62,9 @@
       skip.add("key_selectLastTab");
     }
     if (pref("zen-custom.tab-monitor")) skip.add("key_aboutProcesses"); // Shift+Esc
+    // Zen 1.25.1 put "open settings" on Ctrl+, too; this guide keeps the key
+    // (Zen settings is its first row), so that shortcut isn't listed while it's still Ctrl+,
+    if (pref(PREF) && /^ctrl\s*\+\s*,$/i.test(readKey("key_preferences") || "")) skip.add("key_preferences");
     return skip;
   }
 
@@ -303,6 +306,15 @@
   // not in windows where Zen has spaces off (private, unsynced)
   const spacesOn = how => ({ ...how, ok: () => how.ok() && !window.gZenWorkspaces?.privateWindowOrDisabled });
 
+  // Zen 1.25.1+: is any locked space unlocked right now (so "lock now" has something to do)
+  function spaceLockHasUnlocked() {
+    try {
+      return ChromeUtils.importESModule("resource:///modules/zen/ZenSpaceLock.sys.mjs").ZenSpaceLock.hasUnlockedSpaces();
+    } catch {
+      return true;
+    }
+  }
+
   // Zen's settings window (Zen 1.24+), optionally on one page of it
   function zenSettings() {
     try {
@@ -406,7 +418,8 @@
       ["Open", "Zen settings: Links", "links settings", settingsPage("links")],
       ["Open", "Zen settings: Search engine", "search engine settings google", settingsPage("search")],
       ["Open", "Zen settings: Keyboard shortcuts (change them)", "keyboard shortcuts keys change rebind", settingsPage("shortcuts")],
-      ["Open", "Zen settings: Privacy", "privacy security permissions cookies", settingsPage("privacy")],
+      // Zen 1.25 dropped its own Privacy page and links to Firefox's; this opens that on 1.24 too
+      ["Open", "Privacy settings", "zen settings privacy security permissions cookies", { ok: always, run: () => openPreferences("panePrivacy") }],
       ["Open", "Advanced settings (about:config)", "about:config advanced prefs config zen-custom", { ok: always, run: () => openTab("about:config") }],
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
@@ -418,6 +431,9 @@
       ["Spaces and containers", "Change this space's icon", "space icon emoji workspace", spacesOn(command("cmd_zenChangeWorkspaceIcon"))],
       ["Spaces and containers", "All spaces (Library)", "manage spaces workspaces library", { ...command("cmd_zenManageWorkspaces"),
         ok: () => hasCommand("cmd_zenManageWorkspaces") && Services.prefs.getBoolPref("zen.library.enabled", true) }],
+      // Zen 1.25.1 space lock (Twilight only for now); hidden until Zen turns it on
+      ["Spaces and containers", "Lock or unlock this space", "lock unlock space password protect workspace", spacesOn({ ...command("cmd_zenToggleSpaceLock"), ok: () => hasCommand("cmd_zenToggleSpaceLock") && pref("zen.spaces.lock.enabled", false) })],
+      ["Spaces and containers", "Lock all locked spaces now", "lock spaces now away", spacesOn({ ...command("cmd_zenLockSpacesNow"), ok: () => hasCommand("cmd_zenLockSpacesNow") && pref("zen.spaces.lock.enabled", false) && spaceLockHasUnlocked() })],
       ["Spaces and containers", "Space routing (which sites open in which space)", "space routing routes rules", command("cmd_zenOpenSpaceRoutingSettings")],
       ["Spaces and containers", "New folder", "new folder group", command("cmd_zenOpenFolderCreation")],
       ["Spaces and containers", "Containers (edit, reorder, delete)", "containers manage edit settings", { ok: () => containersOn() && !!zenSettings(), run: () => zenSettings().open("containers") }],
