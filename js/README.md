@@ -65,6 +65,11 @@ installer asks.
   700 MB and sleeps other hidden tabs over 1 GB, once you haven't looked at
   them for 10 minutes. Never touches tabs on screen, playing, sharing or in
   Patient containers. Toggle: `zen-custom.memory-guard`.
+- `essentials-guest.uc.js`: with container-specific Essentials on
+  (`zen.workspaces.separate-essentials`), lets a tab from a container that has
+  no space of its own join the current space's Essentials (it keeps its
+  container). Which row each such container joined: `zen-custom.essentials-guest.map`.
+  Never for Patient containers. Toggle: `zen-custom.essentials-guest`.
 - `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
   Zen (12 hours) and Sine (24 hours); intervals are prefs
   `zen-custom.update-warning.<zen-custom|zen|sine>.hours`. When one is newer,
