@@ -16,6 +16,10 @@
 // zen-custom.essentials-guest.map (JSON, {"container id": row's container id}).
 // Switch off with zen-custom.essentials-guest = false (those tabs go back to
 // their own container's row, which shows in no space).
+// If that row's space is deleted, the tiles move to the row of the space you're
+// in; if the container later gets a space of its own, they move to that space.
+// The list is per computer: on another PC synced by Zen, such tiles sit in
+// their own container's row until added again there.
 // Light: no timers; it only runs when Zen places or shows an Essential.
 
 (() => {
@@ -49,14 +53,26 @@
     }
   }
 
+  // a row some space shows (and not a Patient space's)
+  function liveRow(home) {
+    const spaces = gZenWorkspaces.getWorkspaces?.() || [];
+    if (home === 0) return spaces.some(w => !w.containerTabId);
+    return spaces.some(w => w.containerTabId === home) && !isPatient(home);
+  }
+  // a container that can be a guest: has no space of its own, isn't Patient
+  const guestable = id => !!id && !spaceContainers().has(id) && !isPatient(id);
+
   // the row a guest container's Essentials live in, or null to leave it to Zen
   function homeOf(id) {
     if (!id || !enabled() || !separate()) return null;
     const home = readMap()[id];
     if (!Number.isInteger(home) || home < 0) return null;
-    if (spaceContainers().has(id) || isPatient(id)) return null; // it has its own row: Zen's way
+    if (!guestable(id) || !liveRow(home)) return null; // own space now, or its row is gone: Zen's way
     return home;
   }
+
+  // every Essential in every row: gBrowser.tabs leaves out rows hidden in this space
+  const allEssentials = () => [...document.querySelectorAll("#zen-essentials tab[zen-essential]")];
 
   // a tab Zen refuses only because it's in another container, and we can take
   function canJoin(tab) {
@@ -64,31 +80,54 @@
     if (tab.group?.hasAttribute?.("split-view-group")) return false;
     const id = containerOf(tab);
     const here = activeContainer();
-    if (!id || id === here || spaceContainers().has(id) || isPatient(id)) return false;
+    if (id === here || !guestable(id) || (here && isPatient(here))) return false;
     const home = readMap()[id];
     // a container's Essentials share one row: it can move only once none are left
-    return home === undefined || home === here ||
+    return home === undefined || home === here || !liveRow(home) ||
       !allEssentials().some(t => containerOf(t) === id);
   }
 
-  // every Essential in every row: gBrowser.tabs leaves out rows hidden in this space
-  const allEssentials = () => [...document.querySelectorAll("#zen-essentials tab[zen-essential]")];
-
-  // put each Essential in the row it belongs to now
-  function placeAll() {
-    for (const tab of allEssentials()) {
-      if (tab.closing) continue;
-      try {
-        const section = gZenWorkspaces.getEssentialsSection(tab);
-        if (section && tab.parentNode !== section) section.appendChild(tab);
-      } catch (e) {
-        console.warn("[zen-custom essentials guest]", e);
+  // a guest whose row went away (space deleted, or its container changed)
+  // moves to the row of the space you're in, so its tiles don't vanish
+  function rehome() {
+    const map = readMap();
+    const here = activeContainer();
+    if (!liveRow(here)) return;
+    let changed = false;
+    for (const key of Object.keys(map)) {
+      const id = parseInt(key, 10);
+      if (guestable(id) && !liveRow(map[key]) && map[key] !== here) {
+        map[key] = here;
+        changed = true;
       }
     }
-    gBrowser.tabContainer?._invalidateCachedTabs?.();
-    if ("_allStoredTabs" in gZenWorkspaces) gZenWorkspaces._allStoredTabs = null;
+    if (changed) Services.prefs.setStringPref(MAP_PREF, JSON.stringify(map));
   }
 
+  // put each Essential in the row it belongs to now
+  let placing = false;
+  function placeAll() {
+    if (placing) return;
+    placing = true;
+    try {
+      if (enabled() && separate()) rehome();
+      for (const tab of allEssentials()) {
+        if (tab.closing) continue;
+        try {
+          const section = gZenWorkspaces.getEssentialsSection(tab);
+          if (section && tab.parentNode !== section) section.appendChild(tab);
+        } catch (e) {
+          console.warn("[zen-custom essentials guest]", e);
+        }
+      }
+      gBrowser.tabContainer?._invalidateCachedTabs?.();
+      if ("_allStoredTabs" in gZenWorkspaces) gZenWorkspaces._allStoredTabs = null;
+    } finally {
+      placing = false;
+    }
+  }
+
+  let dropping = false;
   const restore = [];
   function patch(obj, name, make) {
     const original = obj?.[name];
@@ -119,6 +158,8 @@
       }),
       patch(pins, "canEssentialBeAdded", original => function (tab, ...rest) {
         if (original.call(this, tab, ...rest)) return true;
+        // a guest already in this row: dragging it to a new spot is fine
+        if (tab?.hasAttribute?.("zen-essential") && homeOf(containerOf(tab)) === activeContainer()) return true;
         if (!canJoin(tab)) return false;
         return gBrowser._numZenEssentials < this.maxEssentialTabs;
       }),
@@ -142,6 +183,24 @@
         }
         return original.call(this, tab, opts, ...rest);
       }),
+      patch(pins, "moveToAnotherTabContainerIfNecessary", original => function (...args) {
+        dropping = true;
+        try { return original.apply(this, args); } finally { dropping = false; }
+      }),
+      // on a drop into Essentials Zen takes out any Essential whose container
+      // isn't the space's, then adds it back; for a guest in its own row that's
+      // just a reorder, so leave it in (like any other Essential)
+      patch(pins, "removeEssentials", original => function (tab, unpin = true, ...rest) {
+        if (dropping && unpin === false && tab?.hasAttribute?.("zen-essential") &&
+            homeOf(containerOf(tab)) === activeContainer()) return undefined;
+        return original.call(this, tab, unpin, ...rest);
+      }),
+      // spaces added, removed or given another container (here or in another window)
+      patch(ws, "propagateWorkspaces", original => function (...args) {
+        const result = original.apply(this, args);
+        Promise.resolve(result).then(() => placeAll(), () => {});
+        return result;
+      }),
     ];
     if (ok.includes(false)) {
       // Zen renamed something: undo, so Zen behaves as it always does
@@ -154,13 +213,16 @@
     ws.promiseInitialized?.then(placeAll).catch(() => {});
     const observer = { observe: () => placeAll() };
     Services.prefs.addObserver(PREF, observer); // prefix: also the .map
-    Services.prefs.addObserver("zen.workspaces.separate-essentials", observer);
+    const onSpaces = () => placeAll();
+    window.addEventListener("ZenWorkspaceDataChanged", onSpaces);
     window.addEventListener("unload", () => {
       Services.prefs.removeObserver(PREF, observer);
-      Services.prefs.removeObserver("zen.workspaces.separate-essentials", observer);
+      window.removeEventListener("ZenWorkspaceDataChanged", onSpaces);
     }, { once: true });
   }
 
-  if (window.gZenWorkspaces && window.gZenPinnedTabManager && gBrowserInit?.delayedStartupFinished) start();
+  // as early as possible, so restored and synced tabs land in the right row
+  // (and keep their order) instead of being moved there afterwards
+  if (window.gZenWorkspaces && window.gZenPinnedTabManager) start();
   else (window.delayedStartupPromise || Promise.resolve()).then(start);
 })();
