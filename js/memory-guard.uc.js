@@ -73,6 +73,8 @@
   // showing on screen in this window (whether or not Zen is the app in front)
   function onScreen(tab) {
     if (tab.selected || tab.linkedBrowser?.docShellIsActive) return true;
+    // the page behind a Glance, and tabs Zen draws as selected
+    if (tab.hasAttribute("glance-id") || tab.hasAttribute("visuallyselected")) return true;
     if (tab.group?.hasAttribute?.("split-view-group") && tab.group.tabs?.some(t => t.selected)) return true;
     if (tab.splitview?.tabs?.some?.(t => t.selected)) return true;
     return false;
@@ -99,12 +101,14 @@
     const info = await ChromeUtils.requestProcInfo();
     const mem = new Map();
     for (const p of [info, ...info.children]) mem.set(p.pid, p.memory || 0);
-    // tabs of one site share a process: split its memory between them
+    // tabs of one site share a process, across windows too: split its memory between them
     const share = new Map();
-    for (const t of gBrowser.tabs) {
-      if (isAsleep(t)) continue;
-      const id = pid(t);
-      if (id) share.set(id, (share.get(id) || 0) + 1);
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      for (const t of win.gBrowser?.tabs ?? []) {
+        if (isAsleep(t)) continue;
+        const id = pid(t);
+        if (id) share.set(id, (share.get(id) || 0) + 1);
+      }
     }
     const ruleList = rules();
 
@@ -120,7 +124,7 @@
       const action = rule?.action === "reload" ? "reload" : "sleep";
       try {
         if (action === "reload") tab.linkedBrowser.reload();
-        else gBrowser.discardBrowser(tab);
+        else if (!gBrowser.discardBrowser(tab)) continue; // the page said no (unsaved form and the like)
       } catch (e) {
         console.warn("[zen-custom memory guard]", e);
         continue;
