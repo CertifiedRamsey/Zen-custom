@@ -333,6 +333,7 @@
         }
         let url = "";
         try { url = win.SessionStore.getLazyTabValue(tab, "url") || ""; } catch {}
+        if (!url) try { url = browser.currentURI?.spec || ""; } catch {}
         if (!/^https?:/.test(url)) continue;
         done.push(new Promise(resolve => Services.contentPrefs2.removeByDomainAndName(url, ZOOM_PREF, ctx,
           { handleResult() {}, handleError() {}, handleCompletion: resolve })));
@@ -561,7 +562,7 @@
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
         later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command"),
         // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
-        warn: n => !!n.zc && pref("zen-custom.update-warning") && compareVersions(zc.version, n.zc) < 0 },
+        warn: n => !!n.zc && zc.version !== "unknown" && pref("zen-custom.update-warning") && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
         later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it") },
     ];

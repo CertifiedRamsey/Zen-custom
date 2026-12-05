@@ -84,6 +84,16 @@
   `;
 
   const watched = new WeakSet();
+  const pages = new Set(); // weak refs to marked settings pages, cleared when switched off
+  function unmarkAll() {
+    for (const ref of pages) {
+      const doc = ref.get();
+      const card = doc?.querySelector('.sineItem[zc-outdated]');
+      card?.removeAttribute("zc-outdated");
+      card?.querySelector(".zc-update-line")?.remove();
+    }
+    pages.clear();
+  }
   function markCard(doc, info) {
     const card = doc.querySelector('#sineModsList .sineItem[mod-id="zen-custom"]');
     if (!card || card.hasAttribute("zc-outdated")) return;
@@ -105,6 +115,7 @@
     const info = await waiting();
     if (!info) return;
     watched.add(doc);
+    pages.add(Cu.getWeakReference(doc));
     const start = () => {
       markCard(doc, info);
       // Sine builds its list when its page is opened, and rebuilds it after changes
@@ -138,6 +149,7 @@
     } else if (!info && observing) {
       Services.obs.removeObserver(observer, "document-element-inserted");
       observing = false;
+      unmarkAll();
     }
   }
 
