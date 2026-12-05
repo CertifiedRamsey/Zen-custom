@@ -815,7 +815,7 @@
     box.setAttribute("aria-label", "Keyboard shortcuts");
 
     const top = el("div", "top");
-    top.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.5 3.5"/></svg>';
+    top.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.5 3.5"/></svg>';
     const input = el("input");
     input.type = "search";
     input.placeholder = "Search, or open: settings, downloads, containers …";
