@@ -137,16 +137,12 @@
   `;
 
   const watched = new WeakSet();
-  const pages = new Set(); // weak refs to marked settings pages, cleared when nothing waits
+  const pages = new Set(); // weak refs to the settings pages being watched
   function unmark(doc) {
     doc?.getElementById("zc-updates-box")?.remove();
     const card = doc?.querySelector(".sineItem[zc-outdated]");
     card?.removeAttribute("zc-outdated");
     card?.querySelector(".zc-update-line")?.remove();
-  }
-  function unmarkAll() {
-    for (const ref of pages) unmark(ref.get());
-    pages.clear();
   }
 
   function mark(doc, list) {
@@ -182,16 +178,18 @@
     }
   }
 
-  async function watchSettings(doc) {
+  // what's waiting now; each watched page draws from this, so a change redraws it
+  let current = [];
+
+  function watchSettings(doc) {
     if (!doc || watched.has(doc) || !doc.documentURI?.startsWith("about:preferences")) return;
-    const list = await waiting();
-    if (!list.length) return;
     watched.add(doc);
     pages.add(Cu.getWeakReference(doc));
     const start = () => {
-      mark(doc, list);
+      const draw = () => { if (current.length) mark(doc, current); };
+      draw();
       // Sine builds its list when its page is opened, and rebuilds it after changes
-      const observer = new doc.defaultView.MutationObserver(() => mark(doc, list));
+      const observer = new doc.defaultView.MutationObserver(draw);
       observer.observe(doc.documentElement, { childList: true, subtree: true });
       doc.defaultView.addEventListener("pagehide", () => observer.disconnect(), { once: true });
     };
@@ -208,16 +206,16 @@
     },
   };
   let observing = false;
-  let lastKey = "";
   async function refresh() {
     const list = await waiting();
     const key = list.map(u => `${u.id}:${u.newest}`).join(",");
-    if (key !== lastKey) { // what waits changed: redraw open pages next time they're seen
-      lastKey = key;
-      unmarkAll();
-      if (observing) {
-        Services.obs.removeObserver(docObserver, "document-element-inserted");
-        observing = false;
+    if (key !== current.map(u => `${u.id}:${u.newest}`).join(",")) {
+      current = list;
+      for (const ref of pages) { // redraw open pages with what waits now
+        const doc = ref.get();
+        if (!doc) { pages.delete(ref); continue; }
+        unmark(doc);
+        if (list.length) mark(doc, list);
       }
     }
     if (list.length && !observing) {
@@ -225,11 +223,11 @@
       observing = true;
       for (const browser of gBrowser.browsers) {
         const doc = !browser.isRemoteBrowser && browser.currentURI?.spec.startsWith("about:preferences") && browser.contentDocument;
-        if (doc) {
-          watched.delete(doc);
-          watchSettings(doc);
-        }
+        if (doc) watchSettings(doc);
       }
+    } else if (!list.length && observing) {
+      Services.obs.removeObserver(docObserver, "document-element-inserted");
+      observing = false;
     }
   }
 

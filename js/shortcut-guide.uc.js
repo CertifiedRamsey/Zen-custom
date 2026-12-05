@@ -15,8 +15,13 @@
 // Zen's own command and is listed only when this Zen has it. Type a few
 // letters and press Enter, or click one. Restart asks twice.
 //
-// Type "version" to see which zen-custom and Zen you have and when they were
-// installed or built, next to the newest on GitHub.
+// "Zen actions" are Zen's own quick actions (compact mode, theme picker,
+// collapse all folders, split view ...), read from Zen so they grow with it.
+// Enter or a click on any Zen or Firefox shortcut row runs it, as if its keys
+// were pressed. Results are ranked best match first; ↑ ↓ move through all rows.
+//
+// Type "version" to see which zen-custom, Zen and Sine you have and when they
+// were installed or built, next to the newest on GitHub.
 //
 // Zen's and Firefox's shortcuts (Zen's own plus everything in Firefox's
 // menus) are read live, so a shortcut you change in about:keyboard shows up
@@ -234,7 +239,7 @@
           const data = read(id);
           seen.add(id);
           if (!data?.shortcut) continue;
-          list.push({ ...data, title: (l10nId && text[l10nId]) || fallback || id });
+          list.push({ ...data, title: (l10nId && text[l10nId]) || fallback || id, keyId: id });
         }
         const label = (menuId && document.getElementById(menuId)?.label) || text[groupId] || "";
         if (list.length) out.push({ label: label ? `Zen: ${label}` : "Zen", keys: list });
@@ -262,7 +267,7 @@
           const data = read(id);
           const title = m.label || m._zcLabel;
           delete m._zcLabel;
-          if (data?.shortcut && title) list.push({ ...data, title });
+          if (data?.shortcut && title) list.push({ ...data, title, keyId: id });
         }
         if (list.length) out.push({ label: menu.label || menu.id, keys: list });
       }
@@ -275,7 +280,7 @@
         seen.add(id);
         const data = read(id);
         if (data?.shortcut && fxText[i] && !extra.some(e => e.shortcut === data.shortcut && e.title === fxText[i])) {
-          extra.push({ ...data, title: fxText[i] });
+          extra.push({ ...data, title: fxText[i], keyId: id });
         }
       });
       if (extra.length) out.push({ label: "Navigation and more", keys: extra });
@@ -340,6 +345,46 @@
       }
     }
     await Promise.all(done);
+  }
+
+  // Zen's own quick actions (what its address bar offers when you type ">"),
+  // read from Zen so they grow with it. Ones the guide already lists are left out.
+  const ZEN_ACTIONS_SKIP = new Set(["settings", "new-space", "new-folder", "open-space-routing", "manage-extensions", "reset-zoom"]);
+  function zenActions() {
+    let actions;
+    try {
+      ({ globalActions: actions } = ChromeUtils.importESModule("resource:///modules/ZenUBGlobalActions.sys.mjs"));
+    } catch {
+      return []; // older Zen
+    }
+    const out = [];
+    for (const a of actions ?? []) {
+      try {
+        const name = String(a.l10nId || "").replace(/^zen-action-/, "");
+        if (ZEN_ACTIONS_SKIP.has(name)) continue;
+        if (typeof a.command === "string" && !document.getElementById(a.command)) continue;
+        if (a.isAvailable && !a.isAvailable(window)) continue;
+        const label = a.label;
+        if (!label) continue;
+        const run = typeof a.command === "function"
+          ? () => a.command(window)
+          : () => runCommand(a.command);
+        out.push(["Zen actions", label, `${name.replace(/-/g, " ")} zen action`, { ok: always, run, icon: a.icon }]);
+      } catch {}
+    }
+    return out;
+  }
+
+  // Run a shortcut's own command, as if its keys were pressed. Closing the
+  // window or quitting asks once more first.
+  const KEY_CONFIRM = new Set(["key_quitApplication", "key_closeWindow"]);
+  function runKey(id) {
+    const key = document.getElementById(id);
+    if (!key || key.getAttribute("disabled") === "true") throw new Error("Zen has no such shortcut here");
+    const cmdId = key.getAttribute("command");
+    const cmd = cmdId && document.getElementById(cmdId);
+    if (cmd?.getAttribute("disabled") === "true") throw new Error("not available right now");
+    key.doCommand();
   }
 
   // Zen's settings window (Zen 1.24+), optionally on one page of it
@@ -581,7 +626,7 @@
         later: n => newestText(zen.version, n.zen, n.zenDate, "Zen updates itself, a restart finishes it"),
         warn: n => !!n.zen && warnOn() && compareVersions(zen.version, n.zen) < 0 },
       { title: `Sine ${sine}`, also, info: true,
-        later: n => newestText(sinePlain(sine), n.sine && sinePlain(n.sine), null, "Sine installs it when Zen restarts"),
+        later: n => sine === "unknown" ? "Couldn't read Sine's version" : newestText(sinePlain(sine), n.sine && sinePlain(n.sine), null, "Sine installs it when Zen restarts"),
         warn: n => !!n.sine && sine !== "unknown" && warnOn() && compareVersions(sinePlain(sine), sinePlain(n.sine)) < 0 },
     ];
   }
@@ -632,10 +677,10 @@
     #zc-keys-guide .row.info.warn .sub { color: light-dark(#9a5b00, #f2b84b); font-weight: 600; }
     #zc-keys-guide .row .ico { flex: none; width: 16px; height: 16px; margin-right: -8px;
       -moz-context-properties: fill; fill: currentColor; }
-    #zc-keys-guide .act.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
+    #zc-keys-guide .row.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
     #zc-keys-guide .go { display: none; flex: none; font-size: 12px; color: light-dark(#8a8a90, #8c8c94); }
     #zc-keys-guide .act.sel .go { display: inline; }
-    #zc-keys-guide .act.sel .keys { display: none; }
+    #zc-keys-guide .act.sel:not(.runonly) .keys { display: none; }
     #zc-keys-guide .keys { flex: none; display: flex; gap: 4px; }
     #zc-keys-guide kbd { font: 600 11.5px/1 system-ui, sans-serif; min-width: 20px; text-align: center;
       padding: 4px 6px; border-radius: 5px; color: inherit; background: light-dark(#fff, #2f2f35);
@@ -716,7 +761,7 @@
       // version) are read at the same time, so the panel opens sooner
       const [browser, versions, addons] = await Promise.all([browserShortcuts(), versionRows(), addonShortcuts()]);
       const sections = [];
-      for (const [label, title, also, how] of openItems()) {
+      for (const [label, title, also, how] of [...openItems(), ...zenActions()]) {
         let sec = sections.find(s => s.label === label);
         if (!sec) sections.push(sec = { label, keys: [] });
         sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, shortcut: how.key ? readKey(how.key) : null });
@@ -726,7 +771,18 @@
       const zia = ziaShortcuts();
       if (zia.length) sections.push({ label: "Zia", keys: zia });
       if (addons.length) sections.push({ label: "Add-ons", keys: addons });
-      if (browser) sections.push(...browser);
+      if (browser) {
+        // Enter or a click on one of these runs it, like pressing its keys
+        for (const sec of browser) {
+          for (const k of sec.keys) {
+            if (!k.keyId) continue;
+            k.run = () => runKey(k.keyId);
+            k.runOnly = true; // only when chosen, never picked by typing alone
+            if (KEY_CONFIRM.has(k.keyId)) k.confirm = `Press Enter or click again to ${k.title.toLowerCase()}`;
+          }
+        }
+        sections.push(...browser);
+      }
       if (!cancelled) build(sections, !browser);
     } finally {
       opening = false;
@@ -767,7 +823,9 @@
       row.classList.add("sel");
       if (scroll) row.scrollIntoView({ block: "nearest" });
     };
-    const shownActs = () => acts.filter(r => !r.hidden);
+    // in the order they're shown (search reorders them)
+    const shownActs = () => [...list.querySelectorAll(".row.act")].filter(r => !r.hidden && !r.closest("section").hidden);
+    const shownRows = () => [...list.querySelectorAll(".row:not(.info)")].filter(r => !r.hidden && !r.closest("section").hidden);
     const run = row => {
       // Restart asks once more first
       if (row._zcConfirm && !row._zcArmed) {
@@ -822,8 +880,10 @@
         row.title = k.title;
         if (k.run) {
           row.classList.add("act");
-          row.append(el("span", "go", "Open ↵"));
+          row.append(el("span", "go", k.runOnly ? "Run ↵" : "Open ↵"));
           row._zcRun = k.run;
+          row._zcRunOnly = !!k.runOnly;
+          if (k.runOnly) row.classList.add("runonly");
           row._zcConfirm = k.confirm;
           // what Enter may pick on its own (see filter)
           row._zcWords = (k.pick ?? `${k.title} ${k.also ?? ""}`).toLowerCase().split(/[^\p{L}\p{N}:+-]+/u).filter(Boolean);
@@ -842,9 +902,16 @@
             }
           });
         }
+        if (!k.run && !k.info) {
+          // zen-custom's, Zia's and add-ons' keys: chosen with ↑ ↓ like the rest
+          row.addEventListener("mousemove", () => { if (sel !== row) select(row, false); });
+        }
+        row._zcOrder = rows.length;
+        row._zcTitle = k.title.toLowerCase();
         sec.append(row);
         rows.push(row);
       }
+      sec._zcOrder = list.children.length;
       list.append(sec);
     }
     const empty = el("div", "empty", "No shortcut matches that.");
@@ -853,7 +920,7 @@
 
     const foot = el("div", "foot", lastError || (browserFailed
       ? "Couldn't read Zen's own shortcuts this time; Zen settings > Keyboard shortcuts has the full list."
-      : "Type, then Enter opens the highlighted item. ↑ ↓ choose, Esc closes."));
+      : "Type, then Enter opens or runs the highlighted item. ↑ ↓ choose, Esc closes."));
     if (lastError) foot.classList.add("bad");
     lastError = null;
 
@@ -874,11 +941,30 @@
         row.hidden = !hit;
         if (hit) shown++;
       }
-      for (const sec of list.querySelectorAll("section")) {
-        sec.hidden = !sec.querySelector(".row:not([hidden])");
+      // best matches first: title starts with it, then whole words, then the rest
+      const score = row => {
+        if (!words.length || row.hidden) return 0;
+        const t = row._zcTitle;
+        if (t.startsWith(q)) return 4;
+        const tw = t.split(/[^\p{L}\p{N}]+/u);
+        if (words.every(w => tw.some(x => x.startsWith(w)))) return 3;
+        if (words.every(w => t.includes(w))) return 2;
+        return 1;
+      };
+      const sections = [...list.querySelectorAll("section")];
+      for (const sec of sections) {
+        const secRows = [...sec.querySelectorAll(".row")];
+        for (const r of secRows) r._zcScore = score(r);
+        secRows.sort((a, b) => (b._zcScore - a._zcScore) || (a._zcOrder - b._zcOrder));
+        sec.append(...secRows);
+        sec._zcScore = Math.max(0, ...secRows.map(r => r._zcScore));
+        sec.hidden = !secRows.some(r => !r.hidden);
       }
+      sections.sort((a, b) => (b._zcScore - a._zcScore) || (a._zcOrder - b._zcOrder));
+      list.prepend(...sections);
+      list.scrollTop = 0;
       empty.hidden = shown > 0;
-      count.textContent = words.length ? `${shown} found` : `${rows.length - acts.length - infos.length} shortcuts`;
+      count.textContent = words.length ? `${shown} found` : `${rows.filter(r => r._zcCaps.length).length} shortcuts`;
       if (!askedGitHub && infos.some(r => !r.hidden)) {
         askedGitHub = true;
         const mine = overlay;
@@ -896,7 +982,7 @@
       // left ("tab" alone, searching for tab shortcuts, picks nothing)
       let pick = null;
       if (!keyQuery && words.length) {
-        const fits = shownActs().filter(r => !r._zcConfirm && words.every(w => r._zcWords.some(x => x.startsWith(w))));
+        const fits = shownActs().filter(r => !r._zcConfirm && !r._zcRunOnly && words.every(w => r._zcWords.some(x => x.startsWith(w))));
         pick = fits.find(r => words.every(w => r._zcWords.includes(w))) ?? (fits.length === 1 ? fits[0] : null);
       }
       select(pick, false);
@@ -905,18 +991,22 @@
     input.addEventListener("keydown", e => {
       if (e.key === "Enter" && sel) {
         e.preventDefault();
-        run(sel);
+        if (sel._zcRun) run(sel);
+        else {
+          foot.textContent = "This one only works by pressing its keys.";
+          foot.classList.remove("bad");
+        }
         return;
       }
-      // ↑ and ↓ move between the things to open while any are showing
-      const showing = shownActs();
+      // ↑ and ↓ move through every row that's showing
+      const showing = shownRows();
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && showing.length) {
         e.preventDefault();
         const i = showing.indexOf(sel);
         const next = e.key === "ArrowDown" ? showing[i + 1] : showing[i - 1];
         if (next) select(next);
         else {
-          // past the list of things to open: just scroll, with nothing chosen
+          // past the end: just scroll, with nothing chosen
           select(null);
           list.scrollBy(0, e.key === "ArrowDown" ? 40 : -40);
         }
