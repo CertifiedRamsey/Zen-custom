@@ -11,6 +11,7 @@ user_pref("zen-custom.top-bar", true);
 user_pref("zen-custom.folder-icon", true);
 user_pref("zen-custom.tight-footer", true);
 user_pref("zen-custom.square-tiles", true);
+user_pref("zen-custom.essentials-3-cols", true);
 user_pref("zen-custom.container-dot", true);
 user_pref("zen-custom.hide-container-bar", true);
 user_pref("zen-custom.smooth-topbar", true);

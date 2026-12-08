@@ -41,6 +41,7 @@ user_pref("zen-custom.routes-helper", true);
 user_pref("zen-custom.smooth-topbar", true);
 user_pref("zen-custom.soft-tiles", true);
 user_pref("zen-custom.square-tiles", true);
+user_pref("zen-custom.essentials-3-cols", true);
 user_pref("zen-custom.steady-sidebar", true);
 user_pref("zen-custom.tab-monitor", true);
 user_pref("zen-custom.tight-footer", true);
