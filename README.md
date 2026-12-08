@@ -29,6 +29,7 @@ Each one can be switched off live in `about:config`:
 | `zen-custom.folder-icon` | Outline folder icon in the folder's colour, animation kept | on |
 | `zen-custom.tight-footer` | Space icons sit just after the library button, evenly spaced | on |
 | `zen-custom.square-tiles` | Essentials tiles get small square-ish corners instead of big rounded ones | on |
+| `zen-custom.essentials-3-cols` | Essentials always sit in rows of exactly 3, in every space, whatever the sidebar width (works with Zia and separate essentials; turns off Zia's "last essential stretches across its row") | on |
 | `zen-custom.container-dot` | Small dot in the container colour at the bottom-left of every container tab, Essentials too | on |
 | `zen-custom.hide-container-bar` | Hides the coloured container edge bar so the dot replaces it | on |
 | `zen-custom.smooth-topbar` | Stops the bookmarks bar flickering and the page jumping when you move the mouse to the top (window then drags from the sidebar top, not the bookmarks bar) | on |
