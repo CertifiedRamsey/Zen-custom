@@ -21,7 +21,10 @@
 // were pressed. Results are ranked best match first; ↑ ↓ move through all rows.
 //
 // Type "version" to see which zen-custom, Zen and Sine you have and when they
-// were installed or built, next to the newest on GitHub.
+// were installed or built, next to the newest on GitHub. Type "update" and
+// press Enter (or click the zen-custom row) to copy the update command and
+// open PowerShell with it typed in, ready for Enter (bootstrap.ps1 on a PC
+// bootstrap set up, update.ps1 otherwise).
 //
 // Zen's and Firefox's shortcuts (Zen's own plus everything in Firefox's
 // menus) are read live, so a shortcut you change in about:keyboard shows up
@@ -619,6 +622,39 @@
     return `Newest is ${latest}${date ? ` (${day(date)})` : ""}: ${how}`;
   }
 
+  // zen-custom's update command: update.ps1 at home; bootstrap.ps1 on a PC
+  // that bootstrap set up (it puts Zen in AppData\Local\Zen Browser)
+  const RAW = "https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/";
+  function updateCommand() {
+    let appDir = "";
+    try { appDir = Services.dirsvc.get("GreD", Ci.nsIFile).path.toLowerCase(); } catch {}
+    const school = /\\appdata\\local\\zen browser(\\|$)/.test(appDir);
+    return `irm ${RAW}${school ? "bootstrap.ps1" : "update.ps1"} | iex`;
+  }
+
+  // Copies the update command, then opens PowerShell with it typed at the
+  // prompt (not run: you press Enter there, and it closes Zen itself). If
+  // PowerShell can't type it in (a locked-down PC), it says to paste it.
+  function updateZenCustom() {
+    const cmd = updateCommand();
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(cmd);
+    const ps = Services.dirsvc.get("WinD", Ci.nsIFile);
+    for (const part of ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]) ps.append(part);
+    if (!ps.exists()) throw new Error("PowerShell not found; the command is copied, paste it into PowerShell");
+    // (SendKeys treats + ^ % ~ ( ) [ ] { } as special; the command has none)
+    const script = [
+      "$host.UI.RawUI.WindowTitle = 'Update zen-custom'",
+      "Write-Host 'The zen-custom update command is below. Press Enter to run it (it closes and reopens Zen).' -ForegroundColor Cyan",
+      "try { Add-Type -AssemblyName System.Windows.Forms; Start-Sleep -Milliseconds 400; " +
+        `[System.Windows.Forms.SendKeys]::SendWait('${cmd}') } ` +
+        "catch { Write-Host 'It is copied: right-click here to paste it, then press Enter.' -ForegroundColor Yellow }",
+    ].join("; ");
+    const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
+    proc.init(ps);
+    const args = ["-NoExit", "-NoLogo", "-Command", script];
+    proc.runw(false, args, args.length);
+  }
+
   async function versionRows() {
     const [zc, sine] = await Promise.all([installedZenCustom(), installedSine()]);
     const warnOn = () => pref("zen-custom.update-warning");
@@ -628,7 +664,9 @@
     const also = "version versions update updated updates uptodate latest";
     return [
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
-        later: n => newestText(zc.version, n.zc, n.zcDate, "run the update command"),
+        later: n => newestText(zc.version, n.zc, n.zcDate, "press Enter to update"),
+        // Enter or a click: PowerShell opens with the update command ready
+        run: updateZenCustom, go: "Update ↵", pick: "update updates updated upgrade zen-custom",
         // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
         warn: n => !!n.zc && zc.version !== "unknown" && warnOn() && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
@@ -901,7 +939,7 @@
         row.title = k.title;
         if (k.run) {
           row.classList.add("act");
-          row.append(el("span", "go", k.runOnly ? "Run ↵" : "Open ↵"));
+          row.append(el("span", "go", k.go ?? (k.runOnly ? "Run ↵" : "Open ↵")));
           row._zcRun = k.run;
           row._zcRunOnly = !!k.runOnly;
           if (k.runOnly) row.classList.add("runonly");
