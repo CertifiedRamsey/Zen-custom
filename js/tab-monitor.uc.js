@@ -259,6 +259,12 @@
     }
 
     frag.append(h("div", { class: "foot", text: `Zen itself, extensions and graphics: ${fmtMem(data.zenMem)} · CPU ${fmtCpu(data.zenCpu)}. Click a tab to go to it, hover it to put it to sleep.` }));
+    // what the memory guard (memory-guard.uc.js) did last
+    const last = window.zcMemoryGuard?.log?.[0];
+    if (last) {
+      const mins = Math.max(0, Math.round((Date.now() - last.at) / 60000));
+      frag.append(h("div", { class: "foot", text: `Memory guard ${last.action === "reload" ? "reloaded" : "put to sleep"} “${last.title}” (${last.mb} MB) ${mins ? `${mins} min ago` : "just now"}.` }));
+    }
     root.replaceChildren(frag);
   }
 
@@ -281,6 +287,7 @@
     panel.openPopup(a, a === gBrowser.selectedBrowser ? "overlap" : "bottom-start");
   }
 
+  window.zcTabMonitorToggle = toggle;
   try {
     CustomizableUI.createWidget({
       id: "zen-custom-tab-monitor-button",
@@ -289,7 +296,9 @@
       // No default spot: in Zen's single toolbar the nav bar is the top bar,
       // already full with the eight buttons chosen for it, and a ninth would
       // push five back under ». Add it from Customize Toolbar if wanted.
-      onCommand: e => toggle(e.target),
+      // the widget is made once for all windows: run the clicked window's own toggle,
+      // so a closed first window isn't kept in memory
+      onCommand: e => e.target.ownerGlobal.zcTabMonitorToggle?.(e.target),
       onCreated: node => node.style.setProperty("list-style-image", 'url("chrome://global/skin/icons/performance.svg")'),
     });
   } catch (e) {

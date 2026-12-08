@@ -92,8 +92,11 @@
     return el;
   };
 
+  // Zen 1.24.3 added "little-window" as a place a route can send links.
   const spaceName = id =>
-    id === MOST_RECENT ? "the space I used last" : gZenWorkspaces.getWorkspaceFromId(id)?.name ?? "a deleted space";
+    id === MOST_RECENT ? "the space I used last"
+      : id === "little-window" ? "a little window"
+      : gZenWorkspaces.getWorkspaceFromId(id)?.name ?? "a deleted space";
 
   function parseSite(raw) {
     let t = (raw || "").trim();
@@ -437,6 +440,11 @@
   if (!watching) observer.observe(document.documentElement, { childList: true, subtree: true });
   inject();
 
-  Services.prefs.addObserver(PREF, () => (enabled() ? inject() : removeAll()));
-  window.addEventListener("unload", () => observer.disconnect(), { once: true });
+  // removed on close, or the closed window stays in memory
+  const prefObserver = () => (enabled() ? inject() : removeAll());
+  Services.prefs.addObserver(PREF, prefObserver);
+  window.addEventListener("unload", () => {
+    observer.disconnect();
+    Services.prefs.removeObserver(PREF, prefObserver);
+  }, { once: true });
 })();

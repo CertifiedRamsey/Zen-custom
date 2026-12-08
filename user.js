@@ -11,6 +11,7 @@ user_pref("zen-custom.top-bar", true);
 user_pref("zen-custom.folder-icon", true);
 user_pref("zen-custom.tight-footer", true);
 user_pref("zen-custom.square-tiles", true);
+user_pref("zen-custom.essentials-3-cols", true);
 user_pref("zen-custom.container-dot", true);
 user_pref("zen-custom.hide-container-bar", true);
 user_pref("zen-custom.smooth-topbar", true);
@@ -36,3 +37,18 @@ user_pref("zen-custom.clean-newtab", false);
 
 // JS features (run through Sine, see js/README.md)
 user_pref("zen-custom.routes-helper", true);
+user_pref("zen-custom.space-keys", true);
+user_pref("zen-custom.space-keys.flash", true);
+user_pref("zen-custom.space-keys.badges", true);
+user_pref("zen-custom.space-keys.send", true);
+user_pref("zen-custom.shortcut-guide", true);
+user_pref("zen-custom.container-emoji", true);
+user_pref("zen-custom.update-warning", true);
+user_pref("zen-custom.update-warning.zen-custom.hours", 120);
+user_pref("zen-custom.update-warning.zen.hours", 12);
+user_pref("zen-custom.update-warning.sine.hours", 24);
+user_pref("zen-custom.memory-guard", true);
+user_pref("zen-custom.memory-guard.sleep-mb", 1000);
+user_pref("zen-custom.memory-guard.idle-min", 10);
+user_pref("zen-custom.essentials-guest", true);
+user_pref("zen-custom.fake-terminal", true);

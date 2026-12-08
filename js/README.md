@@ -12,7 +12,8 @@ installer asks.
   in the Library. It opens a step-by-step builder that saves through Zen's own
   Space Routing, so routes also appear in Zen's settings and keep working
   without this script. Toggle: `zen-custom.routes-helper`. Written against
-  Zen 1.23.3b.
+  Zen 1.23.3b, checked against 1.24.3b. Zen 1.24 also has its own Space
+  Routing section in the Library; this button stays as the quicker way in.
 - `tab-monitor.uc.js`: Shift+Esc (or Ctrl+Alt+M) opens a panel of your tabs
   grouped by space, showing memory, CPU and whether each is awake or asleep,
   with one-click sleep per tab or space. Its toolbar button isn't placed
@@ -30,3 +31,61 @@ installer asks.
 - `pdf-night-mode.uc.js`: night mode for the built-in PDF viewer. Alt+N, the
   moon in the address bar, or right-click > Night mode for PDFs. Remembered
   across PDFs. Toggle: `zen-custom.pdf-night` (plus `.strength`).
+- `space-keys.uc.js`: the switch-space shortcuts, kept working. Alt+1 to
+  Alt+9 (Alt+0 for space 10) jump to a space; Ctrl+Alt+Right and
+  Ctrl+Alt+Left go to the next and previous space. Zen has the same keys,
+  but a page that uses them gets them first, and since Zen 1.24 they live in
+  about:keyboard where they can be changed or lost. This catches them before
+  the page and runs Zen's own switch command, so they always work. Holding
+  the keys moves one space, not several. While it's on, these keys can't be
+  recorded as a different shortcut in about:keyboard. Toggle:
+  `zen-custom.space-keys`. Extras, each with its own switch: the space's
+  name flashes at the top after a keyboard switch (`.flash`); holding Alt
+  shows each space icon's number, drawn by `modules/space-badges.css`
+  (`.badges`); Alt+Shift+number sends the tab you're on, or the selected
+  tabs, to that space (`.send`). Essentials stay put, as with Zen's own Move
+  to space.
+- `fake-terminal.uc.js`: Ctrl+Alt+L turns the window into a full-screen fake
+  coding terminal until Ctrl+T; every other key and click is swallowed
+  meanwhile. Built on start, removed on Ctrl+T. The PowerShell twin is
+  `tools/screensaver.ps1`, run as `zen ss` (install.ps1 puts a `zen.cmd`
+  in %LOCALAPPDATA%\zen-custom-cmd and adds that folder to your user PATH).
+  Toggle: `zen-custom.fake-terminal`.
+- `container-emoji.uc.js`: an emoji per container, picked with Zen's own
+  emoji picker (gZenEmojiPicker, the one spaces and folders use) from the
+  Ctrl+, guide. Stored in `zen-custom.container-emoji.icons` by container id
+  and drawn by overriding `--identity-icon`/`--panel-item-icon` on
+  `[data-usercontextid]` menu items (Firefox's createUserContextMenu).
+  Tabs are left alone. Toggle: `zen-custom.container-emoji`.
+- `memory-guard.uc.js`: every 5 minutes, reloads hidden WhatsApp Web tabs over
+  700 MB and sleeps other hidden tabs over 1 GB, once you haven't looked at
+  them for 10 minutes. Never touches tabs on screen, playing, sharing or in
+  Patient containers. Toggle: `zen-custom.memory-guard`.
+- `essentials-guest.uc.js`: with container-specific Essentials on
+  (`zen.workspaces.separate-essentials`), lets a tab from a container that has
+  no space of its own join the current space's Essentials (it keeps its
+  container). Which row each such container joined: `zen-custom.essentials-guest.map`.
+  Never for Patient containers. Toggle: `zen-custom.essentials-guest`.
+- `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
+  Zen (12 hours) and Sine (24 hours); intervals are prefs
+  `zen-custom.update-warning.<zen-custom|zen|sine>.hours`. When one is newer,
+  Sine's mod list shows an amber "Updates available" box and the Ctrl+,
+  version row turns amber. Toggle: `zen-custom.update-warning`.
+- `shortcut-guide.uc.js`: Ctrl+, opens a searchable panel of every
+  shortcut. Zen's own (from a copy of Zen's about:keyboard groups) and
+  Firefox's menu shortcuts are read key by key with their current binding,
+  avoiding Zen's full-list call, which would load DevTools. Add-ons' come
+  from the add-ons you have on. Zia's and zen-custom's own come from short
+  lists in the script, each shown only while its feature is on (keep them
+  in step when those shortcuts change). "Open" and "Spaces and
+  containers" lists at the top run Zen's own commands (cmd_zen*, Firefox's
+  Tools:/Browser: commands, ZenSettings.open(pane), the + on Zen's Containers
+  page for a new container, Zia's own ⋯ menu item for Zia settings). A row is
+  listed only when its command exists; a failure shows in the footer. Enter
+  picks only an item whose words start with what you typed, never Restart,
+  which asks twice. Containers named "Patient …" (Temporary Containers) are
+  left out. Typing "version" shows zen-custom's version and install date
+  (Sine's mods.json entry, written by install.ps1) and Zen's version and
+  build date, plus the newest of each from GitHub (fetched only when those
+  rows show, cached 10 min). Built on open and removed on close. Toggle:
+  `zen-custom.shortcut-guide`.

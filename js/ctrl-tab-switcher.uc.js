@@ -56,7 +56,12 @@
   }
 
   const isAsleep = tab => !tab.linkedPanel || tab.hasAttribute("pending") || tab.hasAttribute("discarded");
-  const usable = tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab");
+  // a space locked with Zen's space lock (Zen 1.25.1+) keeps its tabs out, as Zen's own Ctrl+Tab does
+  const locked = tab => {
+    if (!Services.prefs.getBoolPref("zen.spaces.lock.enabled", false)) return false;
+    try { return !!window.gZenWorkspaces?.isSpaceLocked?.(tab.getAttribute("zen-workspace-id")); } catch (e) { return false; }
+  };
+  const usable = tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !locked(tab);
 
   function ordered(tabs) {
     // lastAccessed is Infinity for the selected tab, so it stays first.
@@ -154,9 +159,12 @@
       const pic = await window.tabPreviews?.get(tab);
       if (!pic || !el.isConnected) return;
       const c = h("canvas");
-      c.width = pic.width || pic.naturalWidth;
-      c.height = pic.height || pic.naturalHeight;
-      c.getContext("2d").drawImage(pic, 0, 0);
+      // drawn at card size, not full page size: about 10x less memory per card
+      const w = pic.width || pic.naturalWidth, ht = pic.height || pic.naturalHeight;
+      const scale = Math.min(1, 340 / w, 192 / ht);
+      c.width = Math.max(1, Math.round(w * scale));
+      c.height = Math.max(1, Math.round(ht * scale));
+      c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
       el.replaceChildren(c);
     } catch (e) {
       // No preview for this page; the favicon stays.

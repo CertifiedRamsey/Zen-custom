@@ -1,0 +1,43 @@
+/* Essentials in rows of 3: the Essentials grid at the top of the sidebar is
+ * always exactly 3 tiles across, in every space and on every PC, however
+ * wide the sidebar or however many Essentials a space has. A space with 1
+ * or 2 Essentials keeps the same tile size, with the rest of the row empty.
+ *
+ * Zen picks its columns from the sidebar width and from how many Essentials
+ * there are (data-hack-type, set by ZenSpaceManager for 2/4/5/6/9 tiles).
+ * Zia (Sine) overrides that again with its own widths
+ * (zia.essentials.zia-width) or two to a row (zia.essentials.two-per-row),
+ * using an id (:not(#zia-none)) and !important, and its sheet loads after
+ * this one, so these rules carry two ids to outrank it. Separate essentials
+ * give each container its own .zen-essentials-container; the rule covers
+ * them all. Only when the sidebar is expanded: collapsed, Zen stacks them
+ * in one column. */
+@media -moz-pref("zen-custom.essentials-3-cols") {
+  :root[zen-sidebar-expanded="true"]:not(#zc):not(#zc-3) .zen-essentials-container {
+    &,
+    &[data-hack-type] {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    /* Zia gives tiles a least and most width; in a fixed grid the column
+     * decides, so the tile fills its cell. */
+    & > .tabbrowser-tab[zen-essential] {
+      min-width: 0 !important;
+      max-width: none !important;
+      width: 100% !important;
+    }
+
+    /* Zia's "last essential stretches across its row" (zia.essentials.
+     * fill-row) counts columns from its own widths and sets an inline
+     * span; a wrong span would add columns, so keep every tile one cell. */
+    & > .tabbrowser-tab[zen-essential][zia-fill-row] {
+      grid-column: auto !important;
+    }
+
+    /* Zia's drop cell while dragging a tab in: one cell, no least width */
+    & > vbox:not(.tabbrowser-tab) {
+      min-width: 0 !important;
+      max-width: none !important;
+    }
+  }
+}
