@@ -89,3 +89,11 @@ installer asks.
   build date, plus the newest of each from GitHub (fetched only when those
   rows show, cached 10 min). Built on open and removed on close. Toggle:
   `zen-custom.shortcut-guide`.
+- `sign-in-check.uc.js`: one container per email. Ctrl+Alt+I (or Ctrl+, >
+  "Sign-in check") lists, per container, whether the sites its Essentials and
+  pinned tabs use are signed in, with Sign in buttons that open the sign-in
+  page in that container (Google with the email typed). Emails are set in the
+  panel (`zen-custom.sign-in.emails`, synced by Mozilla sync, kept out of
+  capture-settings). Email hints on Google/Microsoft sign-in pages:
+  `zen-custom.sign-in.hints`. Only cookie names are checked (GitHub's yes/no
+  flag aside). Never Patient containers. Toggle: `zen-custom.sign-in`.
