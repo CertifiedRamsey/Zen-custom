@@ -105,6 +105,9 @@
       list.push(["Tab Monitor (memory and CPU per tab)", "Shift+Esc"],
         ["Tab Monitor (other key)", "Ctrl+Alt+M"]);
     }
+    if (pref("zen-custom.sign-in")) {
+      list.push(["Sign-in check (which sites each container is signed in to)", "Ctrl+Alt+I"]);
+    }
     if (pref("zen-custom.pdf-night")) {
       list.push(["Night mode for PDFs (on a PDF)", "Alt+N"]);
     }
@@ -426,7 +429,7 @@
     if (!service) return [];
     return service.getPublicIdentities()
       .map(c => ({ id: c.userContextId, name: service.getUserContextLabel(c.userContextId) }))
-      .filter(c => c.name && !/^patient\b/i.test(c.name));
+      .filter(c => c.name && !/^patient/i.test(c.name));
   }
 
   // "New container" is the + button on Zen's Containers settings page; this
@@ -491,6 +494,8 @@
       ["Open", "Downloads", "downloads files", command("Tools:Downloads")],
       ["Open", "History", "history visited", command("Browser:ShowAllHistory")],
       ["Open", "Bookmarks", "bookmarks favourites favorites", { ...command("Browser:ShowAllBookmarks"), key: "manBookmarkKb" }],
+      ["Open", "Sign-in check (sign in to each container's sites)", "sign in signin login logged accounts email containers google",
+        { ok: () => !!window.zcSignInCheck && pref("zen-custom.sign-in"), run: () => window.zcSignInCheck.open(), pick: "sign in signin" }],
       ["Open", "Passwords", "passwords logins", { ok: always, run: () => {
         const { LoginHelper } = ChromeUtils.importESModule("resource://gre/modules/LoginHelper.sys.mjs");
         LoginHelper.openPasswordManager(window, { entryPoint: "mainmenu" });

@@ -52,3 +52,5 @@ user_pref("zen-custom.memory-guard.sleep-mb", 1000);
 user_pref("zen-custom.memory-guard.idle-min", 10);
 user_pref("zen-custom.essentials-guest", true);
 user_pref("zen-custom.fake-terminal", true);
+user_pref("zen-custom.sign-in", true);
+user_pref("zen-custom.sign-in.hints", true);
