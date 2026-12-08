@@ -137,21 +137,23 @@
   }
 
   // Copies the update command, then opens PowerShell with it typed at the
-  // prompt (not run: you press Enter there, and it closes Zen itself). If
-  // PowerShell can't type it in (a locked-down PC), it says to paste it.
+  // prompt (not run: you press Enter there, and it closes Zen itself).
   function updateZenCustom() {
     const cmd = updateCommand();
     Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(cmd);
     const ps = Services.dirsvc.get("WinD", Ci.nsIFile);
     for (const part of ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]) ps.append(part);
     if (!ps.exists()) throw new Error("PowerShell not found; the command is copied, paste it into PowerShell");
-    // (same as in shortcut-guide.uc.js; SendKeys treats + ^ % ~ ( ) [ ] { } as special; the command has none)
+    // PSReadLine (part of Windows PowerShell 5.1) raises OnIdle while it waits
+    // at the prompt; Insert then types the command there, whatever window is
+    // in front and whatever Caps Lock says. Without PSReadLine it never fires,
+    // and the note says to paste it instead.
     const script = [
       "$host.UI.RawUI.WindowTitle = 'Update zen-custom'",
       "Write-Host 'The zen-custom update command is below. Press Enter to run it (it closes and reopens Zen).' -ForegroundColor Cyan",
-      "try { Add-Type -AssemblyName System.Windows.Forms; Start-Sleep -Milliseconds 400; " +
-        `[System.Windows.Forms.SendKeys]::SendWait('${cmd}') } ` +
-        "catch { Write-Host 'It is copied: right-click here to paste it, then press Enter.' -ForegroundColor Yellow }",
+      "Write-Host 'If it is not there, right-click to paste it (it is copied), then press Enter.' -ForegroundColor DarkGray",
+      "$null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action " +
+        `{ [Microsoft.PowerShell.PSConsoleReadLine]::Insert('${cmd}') }`,
     ].join("; ");
     const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
     proc.init(ps);
@@ -214,13 +216,17 @@
       const go = doc.createElementNS(HTML, "button");
       go.className = "zc-update-go";
       go.textContent = "Update now";
-      go.addEventListener("click", () => {
+      go.type = "button";
+      go.addEventListener("click", e => {
+        e.stopPropagation(); // never toggles or opens the card
+        if (go.disabled) return;
+        go.disabled = true; // one PowerShell per click
         try {
           updateZenCustom();
           go.textContent = "PowerShell opened: press Enter there";
-        } catch (e) {
-          console.error("[zen-custom update warning] Couldn't open PowerShell:", e);
-          go.textContent = "Copied: paste it into PowerShell and press Enter";
+        } catch (err) {
+          console.error("[zen-custom update warning] Couldn't open PowerShell:", err);
+          go.textContent = "Couldn't open PowerShell: type update in Ctrl+, instead";
         }
       });
       line.append(go);

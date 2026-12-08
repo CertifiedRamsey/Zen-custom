@@ -633,21 +633,23 @@
   }
 
   // Copies the update command, then opens PowerShell with it typed at the
-  // prompt (not run: you press Enter there, and it closes Zen itself). If
-  // PowerShell can't type it in (a locked-down PC), it says to paste it.
+  // prompt (not run: you press Enter there, and it closes Zen itself).
   function updateZenCustom() {
     const cmd = updateCommand();
     Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(cmd);
     const ps = Services.dirsvc.get("WinD", Ci.nsIFile);
     for (const part of ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]) ps.append(part);
     if (!ps.exists()) throw new Error("PowerShell not found; the command is copied, paste it into PowerShell");
-    // (SendKeys treats + ^ % ~ ( ) [ ] { } as special; the command has none)
+    // PSReadLine (part of Windows PowerShell 5.1) raises OnIdle while it waits
+    // at the prompt; Insert then types the command there, whatever window is
+    // in front and whatever Caps Lock says. Without PSReadLine it never fires,
+    // and the note says to paste it instead.
     const script = [
       "$host.UI.RawUI.WindowTitle = 'Update zen-custom'",
       "Write-Host 'The zen-custom update command is below. Press Enter to run it (it closes and reopens Zen).' -ForegroundColor Cyan",
-      "try { Add-Type -AssemblyName System.Windows.Forms; Start-Sleep -Milliseconds 400; " +
-        `[System.Windows.Forms.SendKeys]::SendWait('${cmd}') } ` +
-        "catch { Write-Host 'It is copied: right-click here to paste it, then press Enter.' -ForegroundColor Yellow }",
+      "Write-Host 'If it is not there, right-click to paste it (it is copied), then press Enter.' -ForegroundColor DarkGray",
+      "$null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action " +
+        `{ [Microsoft.PowerShell.PSConsoleReadLine]::Insert('${cmd}') }`,
     ].join("; ");
     const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
     proc.init(ps);
@@ -666,7 +668,7 @@
       { title: `zen-custom ${zc.version}, installed ${dayTime(zc.date)}`, also, info: true,
         later: n => newestText(zc.version, n.zc, n.zcDate, "press Enter to update"),
         // Enter or a click: PowerShell opens with the update command ready
-        run: updateZenCustom, go: "Update ↵", pick: "update updates updated upgrade zen-custom",
+        run: updateZenCustom, go: "Update ↵", pick: "update updates updated",
         // amber when GitHub has a newer zen-custom (off with zen-custom.update-warning)
         warn: n => !!n.zc && zc.version !== "unknown" && warnOn() && compareVersions(zc.version, n.zc) < 0 },
       { title: `Zen ${zen.version}${firefox}, built ${day(zen.date)}`, also, info: true,
@@ -727,6 +729,7 @@
     #zc-keys-guide .row.sel { background: light-dark(rgba(0,0,0,.06), rgba(255,255,255,.08)); }
     #zc-keys-guide .go { display: none; flex: none; font-size: 12px; color: light-dark(#8a8a90, #8c8c94); }
     #zc-keys-guide .act.sel .go { display: inline; }
+    #zc-keys-guide .row.info .sub { order: 1; }
     #zc-keys-guide .act.sel:not(.runonly) .keys { display: none; }
     #zc-keys-guide .keys { flex: none; display: flex; gap: 4px; }
     #zc-keys-guide kbd { font: 600 11.5px/1 system-ui, sans-serif; min-width: 20px; text-align: center;
