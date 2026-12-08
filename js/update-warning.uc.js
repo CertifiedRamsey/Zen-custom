@@ -46,7 +46,7 @@
   const SOURCES = [
     {
       id: "zen-custom", label: "zen-custom", hours: 120,
-      how: "close Zen and run the update command",
+      how: "click Update now on its card, or type update in Ctrl+, and press Enter",
       newest: async () => {
         const response = await fetch(
           `https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/VERSION?t=${Date.now()}`,
@@ -126,6 +126,41 @@
 
   // ---------- Sine's mod list ----------
 
+  // zen-custom's update command: update.ps1 at home; bootstrap.ps1 on a PC
+  // that bootstrap set up (it puts Zen in AppData\Local\Zen Browser)
+  const RAW = "https://raw.githubusercontent.com/CertifiedRamsey/Zen-custom/main/";
+  function updateCommand() {
+    let appDir = "";
+    try { appDir = Services.dirsvc.get("GreD", Ci.nsIFile).path.toLowerCase(); } catch {}
+    const school = /\\appdata\\local\\zen browser(\\|$)/.test(appDir);
+    return `irm ${RAW}${school ? "bootstrap.ps1" : "update.ps1"} | iex`;
+  }
+
+  // Copies the update command, then opens PowerShell with it typed at the
+  // prompt (not run: you press Enter there, and it closes Zen itself).
+  function updateZenCustom() {
+    const cmd = updateCommand();
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(cmd);
+    const ps = Services.dirsvc.get("WinD", Ci.nsIFile);
+    for (const part of ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]) ps.append(part);
+    if (!ps.exists()) throw new Error("PowerShell not found; the command is copied, paste it into PowerShell");
+    // PSReadLine (part of Windows PowerShell 5.1) raises OnIdle while it waits
+    // at the prompt; Insert then types the command there, whatever window is
+    // in front and whatever Caps Lock says. Without PSReadLine it never fires,
+    // and the note says to paste it instead.
+    const script = [
+      "$host.UI.RawUI.WindowTitle = 'Update zen-custom'",
+      "Write-Host 'The zen-custom update command is below. Press Enter to run it (it closes and reopens Zen).' -ForegroundColor Cyan",
+      "Write-Host 'If it is not there, right-click to paste it (it is copied), then press Enter.' -ForegroundColor DarkGray",
+      "$null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action " +
+        `{ [Microsoft.PowerShell.PSConsoleReadLine]::Insert('${cmd}') }`,
+    ].join("; ");
+    const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
+    proc.init(ps);
+    const args = ["-NoExit", "-NoLogo", "-Command", script];
+    proc.runw(false, args, args.length);
+  }
+
   const STYLE = `
     #zc-updates-box { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; border: 2px solid #e0a020;
       background: light-dark(rgba(224,160,32,.08), rgba(224,160,32,.10)); }
@@ -134,6 +169,9 @@
     .sineItem[zc-outdated] { outline: 2px solid #e0a020 !important; outline-offset: -2px; border-radius: 8px; }
     .sineItem[zc-outdated] .zc-update-line { display: block; margin-top: 4px; font-size: 12px; font-weight: 600;
       color: light-dark(#9a5b00, #f2b84b); }
+    .zc-update-go { margin-left: 6px; padding: 2px 10px; border-radius: 6px; border: 1px solid #e0a020; cursor: pointer;
+      font: inherit; color: inherit; background: light-dark(rgba(224,160,32,.15), rgba(224,160,32,.2)); }
+    .zc-update-go:hover { background: light-dark(rgba(224,160,32,.3), rgba(224,160,32,.35)); }
   `;
 
   const watched = new WeakSet();
@@ -173,7 +211,25 @@
       card.setAttribute("zc-outdated", "");
       const line = doc.createElementNS(HTML, "span");
       line.className = "zc-update-line";
-      line.textContent = `Update available: ${mine.have} → ${mine.newest}. Close Zen and run the update command.`;
+      line.textContent = `Update available: ${mine.have} → ${mine.newest}. `;
+      // a click copies the update command and opens PowerShell with it typed in
+      const go = doc.createElementNS(HTML, "button");
+      go.className = "zc-update-go";
+      go.textContent = "Update now";
+      go.type = "button";
+      go.addEventListener("click", e => {
+        e.stopPropagation(); // never toggles or opens the card
+        if (go.disabled) return;
+        go.disabled = true; // one PowerShell per click
+        try {
+          updateZenCustom();
+          go.textContent = "PowerShell opened: press Enter there";
+        } catch (err) {
+          console.error("[zen-custom update warning] Couldn't open PowerShell:", err);
+          go.textContent = "Couldn't open PowerShell: type update in Ctrl+, instead";
+        }
+      });
+      line.append(go);
       (card.querySelector(".sineItemContent") || card).append(line);
     }
   }
