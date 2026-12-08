@@ -47,7 +47,7 @@
   const spaceContainers = () => new Set((gZenWorkspaces.getWorkspaces?.() || []).map(w => w.containerTabId || 0));
   function isPatient(id) {
     try {
-      return /^patient\b/i.test(ContextualIdentityService.getUserContextLabel(id) || "");
+      return /^patient/i.test(ContextualIdentityService.getUserContextLabel(id) || "");
     } catch {
       return true; // can't tell: leave it alone
     }

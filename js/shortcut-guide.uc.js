@@ -429,7 +429,7 @@
     if (!service) return [];
     return service.getPublicIdentities()
       .map(c => ({ id: c.userContextId, name: service.getUserContextLabel(c.userContextId) }))
-      .filter(c => c.name && !/^patient\b/i.test(c.name));
+      .filter(c => c.name && !/^patient/i.test(c.name));
   }
 
   // "New container" is the + button on Zen's Containers settings page; this

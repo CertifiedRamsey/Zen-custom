@@ -65,7 +65,7 @@
     const id = tab.userContextId || 0;
     if (!id) return false;
     try {
-      return /^patient\b/i.test(ContextualIdentityService.getUserContextLabel(id) || "");
+      return /^patient/i.test(ContextualIdentityService.getUserContextLabel(id) || "");
     } catch {
       return true; // can't tell: leave it alone
     }
