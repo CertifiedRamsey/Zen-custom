@@ -23,10 +23,11 @@
 //
 // Keeping the spot: Zen restores a guest tile into its own container's row
 // (hidden in every space) before this script runs, so it used to pop back in
-// at the end of the row. Now each guest goes back to its saved slot
-// (zen-custom.essentials-guest.slots, {"container id": slot from 0}), saved
-// whenever you drag tiles in that row. With no saved slot it sits right after
-// the first tile of the same site (WhatsApp 2 next to WhatsApp), else last.
+// at the end of the row. Now each guest tile goes back next to the tiles it
+// sat between when you last dragged tiles in that row
+// (zen-custom.essentials-guest.slots, {"tile": {row, after, before}}). With
+// nothing saved it sits right after the first tile of the same site
+// (WhatsApp 2 next to WhatsApp), else last.
 // Light: no timers; it only runs when Zen places or shows an Essential.
 
 (() => {
@@ -39,6 +40,7 @@
   const PREF = "zen-custom.essentials-guest";
   const MAP_PREF = `${PREF}.map`;
   const SLOTS_PREF = `${PREF}.slots`;
+  const SPACES_PREF = `${PREF}.spaces`; // containers with a space, as of last run
 
   const enabled = () => Services.prefs.getBoolPref(PREF, true);
   function readMap() {
@@ -73,14 +75,30 @@
   // spaces not loaded yet (very early at startup): trust the saved row, so
   // the tile shows in its place straight away instead of after Zen settles
   const spacesLoaded = () => (gZenWorkspaces.getWorkspaces?.() || []).length > 0;
+  function lastSpaces() {
+    try {
+      const list = JSON.parse(Services.prefs.getStringPref(SPACES_PREF, "null"));
+      return Array.isArray(list) ? new Set(list) : null;
+    } catch {
+      return null;
+    }
+  }
   function liveRow(home) {
     const spaces = gZenWorkspaces.getWorkspaces?.() || [];
-    if (!spaces.length) return home === 0 || !isPatient(home);
+    if (!spaces.length) {
+      const last = lastSpaces();
+      return !!last && last.has(home) && !isPatient(home);
+    }
     if (home === 0) return spaces.some(w => !w.containerTabId);
     return spaces.some(w => w.containerTabId === home) && !isPatient(home);
   }
   // a container that can be a guest: has no space of its own, isn't Patient
-  const guestable = id => !!id && !isPatient(id) && (!spacesLoaded() || !spaceContainers().has(id));
+  function guestable(id) {
+    if (!id || isPatient(id)) return false;
+    if (spacesLoaded()) return !spaceContainers().has(id);
+    const last = lastSpaces(); // early: go by the spaces of last time
+    return !!last && !last.has(id);
+  }
 
   // the row a guest container's Essentials live in, or null to leave it to Zen
   function homeOf(id) {
@@ -112,7 +130,11 @@
   function rehome() {
     const map = readMap();
     const here = activeContainer();
-    if (!spacesLoaded() || !liveRow(here)) return;
+    if (!spacesLoaded()) return;
+    // remember which containers have a space, for the next startup
+    const own = JSON.stringify([...spaceContainers()].sort((a, b) => a - b));
+    if (Services.prefs.getStringPref(SPACES_PREF, "") !== own) Services.prefs.setStringPref(SPACES_PREF, own);
+    if (!liveRow(here)) return;
     let changed = false;
     for (const key of Object.keys(map)) {
       const id = parseInt(key, 10);
@@ -137,53 +159,86 @@
     }
   }
 
-  // the slot a guest should be in: saved, else after its same-site twin, else last
-  function wantedSlot(tab, others, slots) {
-    const saved = slots[containerOf(tab)];
-    if (Number.isInteger(saved) && saved >= 0) return saved;
-    const site = siteOf(tab);
-    if (site) {
-      const twin = others.findIndex(t => homeOf(containerOf(t)) === null && siteOf(t) === site);
-      if (twin >= 0) return twin + 1;
-    }
-    return others.length;
+  // a name for each tile that survives a restart: container + pinned site
+  // (+ a number if one container has the same site twice)
+  function tileKeys(tiles) {
+    const seen = new Map();
+    return new Map(tiles.map(t => {
+      let url = "";
+      try { url = t._zenPinnedInitialState?.entry?.url || t.linkedBrowser?.currentURI?.spec || ""; } catch {}
+      const base = `${containerOf(t)}|${url}`;
+      const n = (seen.get(base) || 0) + 1;
+      seen.set(base, n);
+      return [t, n > 1 ? `${base}#${n}` : base];
+    }));
   }
+  const isGuest = t => homeOf(containerOf(t)) !== null;
 
-  // put the guests of a row in their slots (lowest slot first, so they don't
-  // push each other around)
+  // put the guests of a row back between the tiles they sat between
   function placeGuests(section) {
+    if (dragging) return; // let Zen finish the drop; dragend saves the new spots
+    const tiles = rowTiles(section);
+    const guests = tiles.filter(isGuest);
+    if (!guests.length) return;
+    const keys = tileKeys(tiles);
+    const row = parseInt(section.getAttribute("container"), 10) || 0;
     const slots = readSlots();
-    const guests = rowTiles(section).filter(t => homeOf(containerOf(t)) !== null);
-    const wanted = new Map(guests.map(t => [t, wantedSlot(t, rowTiles(section).filter(o => !guests.includes(o)), slots)]));
-    guests.sort((a, b) => wanted.get(a) - wanted.get(b));
-    for (const tab of guests) {
-      const others = rowTiles(section).filter(t => t !== tab);
-      const slot = Math.min(wanted.get(tab), others.length);
-      if (rowTiles(section).indexOf(tab) === slot) continue;
-      section.insertBefore(tab, others[slot] || null);
+    const order = tiles.filter(t => !isGuest(t)); // the row without guests
+    const indexOfKey = key => order.findIndex(t => keys.get(t) === key);
+    let pending = guests.slice();
+    // first those next to a tile that's there (also next to a guest put back already)
+    for (let progress = true; progress && pending.length;) {
+      progress = false;
+      pending = pending.filter(tab => {
+        const saved = slots[keys.get(tab)];
+        if (!saved || saved.row !== row) return true;
+        let at = -1;
+        if (saved.after === "") at = 0;
+        else if (saved.after && indexOfKey(saved.after) >= 0) at = indexOfKey(saved.after) + 1;
+        else if (saved.before && indexOfKey(saved.before) >= 0) at = indexOfKey(saved.before);
+        if (at < 0) return true;
+        order.splice(at, 0, tab);
+        progress = true;
+        return false;
+      });
     }
+    // the rest: right after the first tile of the same site, else last
+    for (const tab of pending) {
+      const site = siteOf(tab);
+      const twin = site ? order.findIndex(t => !isGuest(t) && siteOf(t) === site) : -1;
+      order.splice(twin >= 0 ? twin + 1 : order.length, 0, tab);
+    }
+    // move only what's out of place
+    if (order.every((t, i) => tiles[i] === t)) return;
+    for (const tab of order) section.insertBefore(tab, null);
   }
 
-  // after you drag tiles in a row, remember where each guest in it now sits
+  // after you drag tiles in a row, remember which tiles each guest sits between
   function saveSlots() {
     if (!enabled() || !separate()) return;
     const section = gZenWorkspaces.getCurrentEssentialsContainer?.() ||
       document.querySelector(".zen-essentials-container:not([hidden])");
     if (!section) return;
+    const row = parseInt(section.getAttribute("container"), 10) || 0;
+    const tiles = rowTiles(section);
+    const keys = tileKeys(tiles);
     const slots = readSlots();
-    let changed = false;
-    rowTiles(section).forEach((tab, index) => {
-      const id = containerOf(tab);
-      if (homeOf(id) !== null && slots[id] !== index) {
-        slots[id] = index;
-        changed = true;
-      }
+    const before = JSON.stringify(slots);
+    tiles.forEach((tab, i) => {
+      if (!isGuest(tab)) return;
+      slots[keys.get(tab)] = {
+        row,
+        after: i ? keys.get(tiles[i - 1]) : "",
+        before: tiles[i + 1] ? keys.get(tiles[i + 1]) : null,
+      };
     });
-    if (changed) Services.prefs.setStringPref(SLOTS_PREF, JSON.stringify(slots));
+    const after = JSON.stringify(slots);
+    if (after !== before) Services.prefs.setStringPref(SLOTS_PREF, after);
   }
 
   // put each Essential in the row it belongs to now, guests in their slots
   let placing = false;
+  let dragging = false;
   function placeAll() {
     if (placing) return;
     placing = true;
@@ -312,19 +367,33 @@
       Promise.resolve().then(() => { queued = false; placeAll(); });
     };
     window.addEventListener("TabAddedToEssentials", onAdded);
-    // a drag inside the Essentials ends: save the guests' new slots
-    // (dragend fires on the dragged tile once Zen has moved it)
-    const onDragEnd = event => {
-      if (!event.target?.closest?.("#zen-essentials")) return;
-      Promise.resolve().then(saveSlots);
-      window.requestAnimationFrame(saveSlots); // in case Zen finishes the move a frame later
+    // Zen restored the window's tabs (if that came after this script started)
+    window.addEventListener("SSWindowRestored", onAdded);
+    // while a tile is dragged, guests aren't moved; when the drag ends, save
+    // where they now sit (dragend fires on the dragged tile after the drop)
+    const onDragStart = event => {
+      if (event.target?.closest?.("#zen-essentials")) dragging = true;
     };
+    const onDragEnd = () => {
+      if (!dragging) return;
+      // in case Zen finishes the move a frame later
+      window.requestAnimationFrame(() => {
+        saveSlots();
+        dragging = false;
+        placeAll();
+      });
+    };
+    window.addEventListener("dragstart", onDragStart, true);
     window.addEventListener("dragend", onDragEnd, true);
+    window.addEventListener("drop", onDragEnd, true); // in case the dragged tile is gone by dragend
     window.addEventListener("unload", () => {
       Services.prefs.removeObserver(PREF, observer);
       window.removeEventListener("ZenWorkspaceDataChanged", onSpaces);
       window.removeEventListener("TabAddedToEssentials", onAdded);
+      window.removeEventListener("SSWindowRestored", onAdded);
+      window.removeEventListener("dragstart", onDragStart, true);
       window.removeEventListener("dragend", onDragEnd, true);
+      window.removeEventListener("drop", onDragEnd, true);
     }, { once: true });
   }
 
