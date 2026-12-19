@@ -65,6 +65,9 @@ installer asks.
   (`zen.workspaces.separate-essentials`), lets a tab from a container that has
   no space of its own join the current space's Essentials (it keeps its
   container). Which row each such container joined: `zen-custom.essentials-guest.map`.
+  Each such tile keeps its slot in the row (saved when you drag it, in
+  `zen-custom.essentials-guest.slots`; first time: right after the same site,
+  so WhatsApp 2 sits next to WhatsApp), also after a restart or on another PC.
   Never for Patient containers. Toggle: `zen-custom.essentials-guest`.
 - `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
   Zen (12 hours) and Sine (24 hours); intervals are prefs
