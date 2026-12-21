@@ -48,8 +48,13 @@
   // numbers differ per PC and change when Zen Sync makes a container again,
   // names don't. Synced through the Mozilla account, so every PC knows it.
   const NAMES_PREF = `${PREF}.names`;
+  // guest tiles you removed yourself ({"container name|page": time}), synced,
+  // so Zen Sync may remove those on your other PCs (and no others)
+  const REMOVED_PREF = `${PREF}.removed`;
   try {
-    Services.prefs.getDefaultBranch("").setBoolPref(`services.sync.prefs.sync.${NAMES_PREF}`, true);
+    for (const pref of [NAMES_PREF, REMOVED_PREF]) {
+      Services.prefs.getDefaultBranch("").setBoolPref(`services.sync.prefs.sync.${pref}`, true);
+    }
   } catch {}
 
   const enabled = () => Services.prefs.getBoolPref(PREF, true);
@@ -91,15 +96,18 @@
     for (const id of identityIds()) {
       const home = names[labelOf(id)];
       if (typeof home !== "string") continue;
-      if (Number.isInteger(map[id]) && map[id] >= 0 && (map[id] === 0 || labelOf(map[id]) === home)) continue;
+      // this PC's own entry wins while it points at a container that exists
+      if (Number.isInteger(map[id]) && map[id] >= 0 && (map[id] === 0 || labelOf(map[id]))) continue;
       const row = rowNamed(home);
       if (row >= 0 && row !== id) map[id] = row;
     }
     return map;
   }
-  function writeMap(map) {
+  // save the map; the names of `ids` (the containers you just changed) too
+  function writeMap(map, ids = []) {
     const names = readJSON(NAMES_PREF);
-    for (const [key, home] of Object.entries(map)) {
+    for (const key of ids.map(String)) {
+      const home = map[key];
       const name = labelOf(parseInt(key, 10));
       if (!name || !Number.isInteger(home)) continue;
       const homeName = home === 0 ? "" : labelOf(home);
@@ -159,12 +167,22 @@
   }
 
   // the row a guest container's Essentials live in, or null to leave it to Zen
+  // when a guest's row was first seen missing; after 10 s it's really gone
+  // (space deleted, or never made on this PC), so show the tiles in the row
+  // of the space you're in, without saving that
+  const missingSince = new Map();
   function homeOf(id) {
     if (!id || !enabled() || !separate()) return null;
     const home = readMap()[id];
-    if (!Number.isInteger(home) || home < 0) return null;
-    if (!guestable(id) || !liveRow(home)) return null; // own space now, or its row is gone: Zen's way
-    return home;
+    if (!Number.isInteger(home) || home < 0 || !guestable(id)) return null; // own space now: Zen's way
+    if (liveRow(home)) {
+      missingSince.delete(id);
+      return home;
+    }
+    if (!spacesLoaded()) return null;
+    if (!missingSince.has(id)) missingSince.set(id, performance.now());
+    const here = activeContainer();
+    return performance.now() - missingSince.get(id) > 10000 && liveRow(here) ? here : null;
   }
 
   // every Essential in every row: gBrowser.tabs leaves out rows hidden in this space
@@ -190,22 +208,27 @@
   // guest then is what sent WhatsApp 2 to another space's row.
   function rehome() {
     if (!spacesLoaded()) return;
-    const own = JSON.stringify([...spaceContainers()].sort((a, b) => a - b));
+    // only add: a space missing for a moment mustn't drop out of the list;
+    // a container that no longer exists does
+    const known = new Set(identityIds());
+    const all = new Set([...(lastSpaces() || []), ...spaceContainers()]);
+    const own = JSON.stringify([...all].filter(id => id === 0 || known.has(id)).sort((a, b) => a - b));
     if (Services.prefs.getStringPref(SPACES_PREF, "") !== own) Services.prefs.setStringPref(SPACES_PREF, own);
+    // first run: give the names list this PC's rows (never overwrites a name)
     const map = readJSON(MAP_PREF);
     const names = readJSON(NAMES_PREF);
-    const missing = Object.keys(map).some(key => {
+    const missing = Object.keys(map).filter(key => {
       const name = labelOf(parseInt(key, 10));
       return name && !(name in names) && (map[key] === 0 || labelOf(map[key]));
     });
-    if (missing) writeMap(map);
+    if (missing.length) writeMap(map, missing);
   }
 
   // a guest whose saved row isn't there right now: leave it where it is
   function waiting(id) {
     if (!id || !enabled() || !separate()) return false;
     const home = readMap()[id];
-    return Number.isInteger(home) && home >= 0 && guestable(id) && !liveRow(home);
+    return Number.isInteger(home) && home >= 0 && guestable(id) && !liveRow(home) && homeOf(id) === null;
   }
 
   // the tiles of a row, in order (no closing tabs, no promo box)
@@ -244,7 +267,7 @@
   function tileKeys(tiles) {
     const seen = new Map();
     return new Map(tiles.map(t => {
-      const base = `${containerOf(t)}|${urlOf(t)}`;
+      const base = `${labelOf(containerOf(t)) || containerOf(t)}|${urlOf(t)}`;
       const n = (seen.get(base) || 0) + 1;
       seen.set(base, n);
       return [t, n > 1 ? `${base}#${n}` : base];
@@ -262,7 +285,7 @@
     const guests = tiles.filter(isGuest);
     if (!guests.length) return;
     const keys = tileKeys(tiles);
-    const row = parseInt(section.getAttribute("container"), 10) || 0;
+    const rowName = labelOf(parseInt(section.getAttribute("container"), 10) || 0);
     const slots = readSlots();
     const order = tiles.filter(t => !isGuest(t)); // the row without guests
     const indexOfKey = key => order.findIndex(t => keys.get(t) === key);
@@ -272,7 +295,7 @@
       progress = false;
       pending = pending.filter(tab => {
         const saved = slots[keys.get(tab)];
-        if (!saved || saved.row !== row) return true;
+        if (!saved || saved.rowName !== rowName) return true;
         let at = -1;
         if (saved.after === "") at = 0;
         else if (saved.after && indexOfKey(saved.after) >= 0) at = indexOfKey(saved.after) + 1;
@@ -304,7 +327,7 @@
     const section = gZenWorkspaces.getCurrentEssentialsContainer?.() ||
       document.querySelector(".zen-essentials-container:not([hidden])");
     if (!section) return;
-    const row = parseInt(section.getAttribute("container"), 10) || 0;
+    const rowName = labelOf(parseInt(section.getAttribute("container"), 10) || 0);
     const tiles = rowTiles(section);
     const keys = tileKeys(tiles);
     const slots = readSlots();
@@ -312,7 +335,7 @@
     tiles.forEach((tab, i) => {
       if (!isGuest(tab)) return;
       slots[keys.get(tab)] = {
-        row,
+        rowName,
         after: i ? keys.get(tiles[i - 1]) : "",
         before: tiles[i + 1] ? keys.get(tiles[i + 1]) : null,
       };
@@ -359,7 +382,35 @@
 
   let dropping = false;
   const restore = [];
-  const isGuestTile = tab => !!tab?.hasAttribute?.("zen-essential") && !tab.closing && homeOf(containerOf(tab)) !== null;
+  // a guest tile, also while its row is missing for a moment
+  const isGuestTile = tab => !!tab?.hasAttribute?.("zen-essential") && !tab.closing &&
+    Number.isInteger(readMap()[containerOf(tab)]) && guestable(containerOf(tab));
+  const removedKey = tab => `${labelOf(containerOf(tab))}|${urlOf(tab)}`;
+  function noteRemoved(tab) {
+    const removed = readJSON(REMOVED_PREF);
+    const now = Date.now();
+    for (const [key, time] of Object.entries(removed)) {
+      if (!(now - time < 30 * 864e5)) delete removed[key]; // keep a month
+    }
+    removed[removedKey(tab)] = now;
+    Services.prefs.setStringPref(REMOVED_PREF, JSON.stringify(removed));
+  }
+  function forgetRemoved(tabs) {
+    const removed = readJSON(REMOVED_PREF);
+    let changed = false;
+    for (const t of tabs) {
+      if (t && removedKey(t) in removed) {
+        delete removed[removedKey(t)];
+        changed = true;
+      }
+    }
+    if (changed) Services.prefs.setStringPref(REMOVED_PREF, JSON.stringify(removed));
+  }
+  // Zen Sync wants a guest tile gone: only if you removed it on another PC
+  function syncMayRemove(tab) {
+    const time = readJSON(REMOVED_PREF)[removedKey(tab)];
+    return Number.isFinite(time) && Date.now() - time < 30 * 864e5;
+  }
   const fromSync = () => /ZenSpacesSync/.test(new Error().stack || "");
   function patch(obj, name, make) {
     const original = obj?.[name];
@@ -403,17 +454,18 @@
             ? (tab.length ? [...tab] : [tab])
             : TabContextMenu.contextTab?.multiselected ? gBrowser.selectedTabs : [TabContextMenu.contextTab];
           const map = readMap();
-          let changed = false;
+          const changed = [];
           for (const t of tabs) {
             if (!t || !canJoin(t)) continue;
             const id = containerOf(t);
             if (map[id] !== activeContainer()) {
               map[id] = activeContainer();
-              changed = true;
+              changed.push(id);
             }
           }
           // other windows read the same pref, so their copies land in the same row
-          if (changed) writeMap(map);
+          if (changed.length) writeMap(map, changed);
+          forgetRemoved(tabs);
         }
         return original.call(this, tab, opts, ...rest);
       }),
@@ -432,18 +484,31 @@
       // Zen Sync (Mozilla account) must not take a guest tile out of
       // Essentials: on another PC it may sit hidden in its own container's
       // row, or that PC may have lost it, and Sync then deletes it here too.
-      // Removing it yourself (right-click, drag out) still works.
-      patch(pins, "removeEssentials", original => function (tab, ...rest) {
-        if (isGuestTile(tab) && fromSync()) {
-          console.warn("[zen-custom essentials guest] kept a guest Essential Zen Sync tried to remove", tab.id);
-          return undefined;
+      // Removing it yourself (right-click, drag out, close) still works, and
+      // is passed on so Sync may then remove it on your other PCs too.
+      patch(pins, "removeEssentials", original => function (tab, unpin = true, ...rest) {
+        if (isGuestTile(tab)) {
+          if (fromSync()) {
+            if (!syncMayRemove(tab)) {
+              console.warn("[zen-custom essentials guest] kept a guest Essential Zen Sync tried to remove", tab.id);
+              return undefined;
+            }
+          } else if (unpin !== false) {
+            noteRemoved(tab); // (unpin false = Zen re-adding it on a drop)
+          }
         }
-        return original.call(this, tab, ...rest);
+        return original.call(this, tab, unpin, ...rest);
       }),
       patch(gBrowser, "removeTab", original => function (tab, ...rest) {
-        if (isGuestTile(tab) && fromSync()) {
-          console.warn("[zen-custom essentials guest] kept a guest Essential Zen Sync tried to close", tab.id);
-          return undefined;
+        if (isGuestTile(tab)) {
+          if (fromSync()) {
+            if (!syncMayRemove(tab)) {
+              console.warn("[zen-custom essentials guest] kept a guest Essential Zen Sync tried to close", tab.id);
+              return undefined;
+            }
+          } else {
+            noteRemoved(tab);
+          }
         }
         return original.call(this, tab, ...rest);
       }),
