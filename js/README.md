@@ -68,6 +68,9 @@ installer asks.
   Each such tile keeps its spot in the row after a restart: next to the tiles
   it sat between when you last dragged tiles there (`zen-custom.essentials-guest.slots`);
   until then right after the same site, so WhatsApp 2 sits next to WhatsApp.
+  The row never changes by itself (only when you add it in another space), is
+  also kept by container name (`zen-custom.essentials-guest.names`, synced to
+  your other PCs), and Zen Sync can't remove such a tile.
   Never for Patient containers. Toggle: `zen-custom.essentials-guest`.
 - `update-warning.uc.js`: checks GitHub for a newer zen-custom (every 5 days),
   Zen (12 hours) and Sine (24 hours); intervals are prefs
