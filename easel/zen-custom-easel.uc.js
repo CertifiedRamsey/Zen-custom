@@ -170,14 +170,8 @@
                     // Pin the corner opposite the one being dragged.
                     obj.x = handle.includes("w") ? original.x + original.w - obj.w : original.x;
                     obj.y = handle.includes("n") ? original.y + original.h - obj.h : original.y;
-                } else {
-                    // In a group, keep its place relative to the group's box.
-                    const sx = obj.w / Math.max(original.w, 1);
-                    const left = handle.includes("w") ? box.x + box.w - box.w * sx : box.x;
-                    const top = handle.includes("n") ? box.y + box.h - box.h * sx : box.y;
-                    obj.x = left + (original.x - box.x) * sx;
-                    obj.y = top + (original.y - box.y) * sx;
                 }
+                // In a group, Easel has already placed it the same way as the shapes.
             }
             this.renderer.invalidateInkCache?.();
             this._paint();
@@ -318,6 +312,19 @@
 
         decorate(tools) {
             const host = tools.host;
+            if (!host._zcKeys) {
+                // Easel's text editor stops its keys from reaching the board, so the
+                // size keys are caught first, here, while typing.
+                host._zcKeys = true;
+                host.shadowRoot.addEventListener("keydown", e => {
+                    if (!(e.ctrlKey && e.shiftKey && !e.altKey && (e.code === "Comma" || e.code === "Period"))) return;
+                    if (!host.textEditor?.isEditing || !host.canvas) return;
+                    if (safe(() => stepText(host.canvas, e.code === "Period" ? 1 : -1), "text size keys")) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }, true);
+            }
             const bar = tools.root;
             ZC.injectStyle(host);
             bar.classList.add("zc-toolbar");
@@ -449,6 +456,7 @@
                     bar.style.translate = "none";
                     dock = nearest(ev.clientX, ev.clientY);
                     hint.dataset.zcDock = dock;
+                    host.chromeChanged?.();
                 };
                 const up = () => {
                     grip.removeEventListener("pointermove", move);
@@ -519,6 +527,8 @@
             if (rect.bottom > layer.bottom) {
                 menu.style.top = `${Math.max(0, parseFloat(menu.style.top) - (rect.bottom - layer.bottom) - 4)}px`;
             }
+            // Easel hid live web tiles under the menu at its old size; redo it.
+            tools._suppressUnderMenu?.();
         },
 
         /* ------------------------------------------------------ settings panel */
@@ -698,21 +708,37 @@
     // A copy of the board file, taken from disk (what Easel last saved), at most every
     // `backup-minutes` while you work, keeping the newest `backups` per board.
     // Folder: <easel storage>\zen-custom-backups\<board id>\<time>.json
+    const SAFE_ID = /^[A-Za-z0-9-]+$/;
+    const SAFE_ASSET = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+    const BACKUP_NAME = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(-[a-z-]+)?\.json$/;
+    // The fields Easel's own sweep counts as files a board uses (canvas _assetsOf).
+    const assetsOf = doc => {
+        const names = new Set();
+        for (const obj of Array.isArray(doc?.objects) ? doc.objects : []) {
+            for (const n of [obj?.image?.asset, obj?.media?.asset, obj?.file?.asset, obj?.webcard?.asset, obj?.webBrowser?.poster]) {
+                if (typeof n === "string" && SAFE_ASSET.test(n) && !n.includes("..")) names.add(n);
+            }
+        }
+        return names;
+    };
+
     const Backups = {
         store() {
             try {
                 return ChromeUtils.importESModule("chrome://sine/content/zen-easel/background/store.sys.mjs").EaselStore;
             } catch (e) { console.error(LOG, "store unavailable", e); return null; }
         },
-        dir(id) {
+        _under(...parts) {
             const store = Backups.store();
-            if (!store || !/^[A-Za-z0-9-]+$/.test(id || "")) return null;
-            return PathUtils.join(store.root, "zen-custom-backups", id);
+            return store ? PathUtils.join(store.root, ...parts) : null;
         },
-        boardFile(id) {
-            const store = Backups.store();
-            return store && /^[A-Za-z0-9-]+$/.test(id || "") ? PathUtils.join(store.root, "easels", `${id}.json`) : null;
-        },
+        dir(id) { return SAFE_ID.test(id || "") ? Backups._under("zen-custom-backups", id) : null; },
+        // Pictures and files the copies use. Easel deletes a board's files once the open
+        // board stops naming them, so a copy of the JSON alone could come back without
+        // its pictures. Asset names are unique ids, so one pool per board serves every copy.
+        pool(id) { return SAFE_ID.test(id || "") ? Backups._under("zen-custom-backups", id, "assets") : null; },
+        assetDir(id) { return SAFE_ID.test(id || "") ? Backups._under("assets", id) : null; },
+        boardFile(id) { return SAFE_ID.test(id || "") ? Backups._under("easels", `${id}.json`) : null; },
         stamp(date = new Date()) {
             const p = n => String(n).padStart(2, "0");
             return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}_${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`;
@@ -720,24 +746,53 @@
         async list(id) {
             const dir = Backups.dir(id);
             if (!dir || !(await IOUtils.exists(dir))) return [];
-            const names = (await IOUtils.getChildren(dir)).map(p => PathUtils.filename(p)).filter(n => /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(-[a-z-]+)?\.json$/.test(n));
+            const names = (await IOUtils.getChildren(dir)).map(p => PathUtils.filename(p)).filter(n => BACKUP_NAME.test(n));
             return names.sort().reverse();
         },
-        async take(id, tag = "") {
+        // Copies the board as Easel last saved it. `force` ignores the "keep" setting
+        // (the safety copy before a restore); `protect` is never pruned.
+        async take(id, { tag = "", force = false, protect = null } = {}) {
             const keep = pref.int("backups", 20);
-            if (keep <= 0) return null;
-            const from = Backups.boardFile(id), dir = Backups.dir(id);
+            if (keep <= 0 && !force) return null;
+            const from = Backups.boardFile(id), dir = Backups.dir(id), pool = Backups.pool(id), assets = Backups.assetDir(id);
             if (!from || !dir || !(await IOUtils.exists(from))) return null;
-            await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
-            const name = `${Backups.stamp()}${tag ? "-" + tag : ""}.json`;
-            await IOUtils.copy(from, PathUtils.join(dir, name));
-            const all = await Backups.list(id);
-            for (const old of all.slice(Math.max(keep, 1))) {
-                await IOUtils.remove(PathUtils.join(dir, old), { ignoreAbsent: true }).catch(() => { });
+            // Read once, so the copy is one consistent version even if Easel is saving.
+            const bytes = await IOUtils.read(from);
+            const doc = JSON.parse(new TextDecoder().decode(bytes));
+            if (!doc || !Array.isArray(doc.objects)) return null;
+            await IOUtils.makeDirectory(pool, { ignoreExisting: true, createAncestors: true });
+            for (const name of assetsOf(doc)) {
+                const target = PathUtils.join(pool, name);
+                if (await IOUtils.exists(target)) continue;
+                const source = PathUtils.join(assets, name);
+                if (await IOUtils.exists(source)) await IOUtils.copy(source, target).catch(e => console.warn(LOG, "backup skipped a file", name, e));
             }
+            const base = `${Backups.stamp()}${tag ? "-" + tag : ""}`;
+            let name = `${base}.json`;
+            for (let n = 0; n < 20 && await IOUtils.exists(PathUtils.join(dir, name)); n++) name = `${base}-${"bcdefghijklmnopqrstu"[n]}.json`;
+            await IOUtils.write(PathUtils.join(dir, name), bytes, { tmpPath: PathUtils.join(dir, name + ".tmp") });
+            await Backups.prune(id, Math.max(keep, 1), [name, protect]);
             return name;
         },
-        // Called often (every save); does real work at most once per interval per board.
+        async prune(id, keep, protect = []) {
+            const dir = Backups.dir(id), pool = Backups.pool(id);
+            const all = await Backups.list(id);
+            const kept = [];
+            for (const n of all) {
+                if (kept.length < keep || protect.includes(n)) kept.push(n);
+                else await IOUtils.remove(PathUtils.join(dir, n), { ignoreAbsent: true }).catch(() => { });
+            }
+            // Files no kept copy uses any more.
+            const used = new Set();
+            for (const n of kept) {
+                try { for (const a of assetsOf(await IOUtils.readJSON(PathUtils.join(dir, n)))) used.add(a); } catch { }
+            }
+            if (!(await IOUtils.exists(pool))) return;
+            for (const p of await IOUtils.getChildren(pool)) {
+                if (!used.has(PathUtils.filename(p))) await IOUtils.remove(p, { ignoreAbsent: true }).catch(() => { });
+            }
+        },
+        // Called on every save; does real work at most once per interval per board.
         _last: new Map(),
         maybe(host) {
             const id = host.store?.current?.id;
@@ -748,24 +803,43 @@
             Backups._last.set(id, Date.now());
             // After Easel's own write has landed, so the copy is of the latest save.
             window.setTimeout(() => {
-                host.store.flush?.().catch(() => { }).then(() => Backups.take(id))
+                Promise.resolve(host.store.flush?.()).catch(() => { }).then(() => Backups.take(id))
                     .catch(e => console.error(LOG, "backup failed", e));
             }, 1500);
         },
         async restore(host, name) {
-            const id = host.store?.current?.id;
-            const dir = Backups.dir(id), file = Backups.boardFile(id);
-            if (!dir || !file || !/^[\w-]+\.json$/.test(name)) return false;
-            const source = PathUtils.join(dir, name);
-            // Must be a readable board before anything is replaced.
-            const raw = await IOUtils.readJSON(source);
+            const store = host.store;
+            const id = store?.current?.id;
+            const dir = Backups.dir(id), file = Backups.boardFile(id), pool = Backups.pool(id), assets = Backups.assetDir(id);
+            if (!dir || !file || !BACKUP_NAME.test(name)) throw new Error("bad backup name");
+            // Read and check the copy before anything is touched.
+            const bytes = await IOUtils.read(PathUtils.join(dir, name));
+            const raw = JSON.parse(new TextDecoder().decode(bytes));
             if (!raw || !Array.isArray(raw.objects)) throw new Error("that backup is not a board");
-            await host.store.flush?.();
-            await Backups.take(id, "before-restore");
-            host.freezeWrites?.() ?? host.store.freezeWrites();
-            await IOUtils.copy(source, file);
-            await host.reloadFromDisk();
-            host.store.markDirty?.();
+            if (raw.id && raw.id !== id) throw new Error("that backup belongs to another board");
+            await store.flush?.();
+            // A safety copy of how the board is now, whatever the "keep" setting says.
+            const safety = await Backups.take(id, { tag: "before-restore", force: true, protect: name });
+            if (!safety) throw new Error("could not keep a copy of the board as it is now");
+            // Put back any picture or file the copy uses that Easel has since deleted.
+            await IOUtils.makeDirectory(assets, { ignoreExisting: true, createAncestors: true });
+            for (const a of assetsOf(raw)) {
+                const target = PathUtils.join(assets, a), source = PathUtils.join(pool, a);
+                if (!(await IOUtils.exists(target)) && (await IOUtils.exists(source))) await IOUtils.copy(source, target);
+            }
+            host.freezeWrites ? host.freezeWrites() : store.freezeWrites();
+            try {
+                await IOUtils.write(file, bytes, { tmpPath: `${file}.tmp` });
+                await host.reloadFromDisk();
+                if (store._frozen || store.current?.id !== id) throw new Error("the board did not reload");
+            } catch (e) {
+                // Never leave the board unable to save.
+                store._frozen = false;
+                store.markDirty?.();
+                try { host.live?.foreground?.(); } catch { }
+                throw e;
+            }
+            store.markDirty?.();
             return true;
         },
         reveal(id) {
@@ -793,8 +867,12 @@
             return d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) +
                 (m[7] === "before-restore" ? " (before a restore)" : "");
         };
+        const settle = () => {
+            if (host._zcSettings && host._zcSettings.contains(list)) { ZC.positionSettings(host, host._zcSettings); host.chromeChanged?.(); }
+        };
         Backups.list(id).then(names => {
             list.replaceChildren();
+            window.requestAnimationFrame(settle);
             if (!names.length) {
                 list.appendChild(el("li", { className: "zc-note", textContent: "No copies of this board yet. One is made a little while after you start changing it." }));
                 return;
@@ -826,7 +904,7 @@
             el("label", { className: "zc-row" }, [el("span", { textContent: "Keep the newest" }), keepInput, el("span", { textContent: "copies (0 = off)" })]),
             list,
             el("div", { className: "zc-row" }, [
-                el("button", { type: "button", textContent: "Back up now", onclick: async () => { await host.store.flush?.(); await Backups.take(id); ZC.openSettings(tools, null, "backups"); } }),
+                el("button", { type: "button", textContent: "Back up now", onclick: async () => { await host.store.flush?.(); await Backups.take(id, { force: true }); ZC.openSettings(tools, null, "backups"); } }),
                 el("button", { type: "button", textContent: "Open backups folder", onclick: () => Backups.reveal(id) })
             ])
         ]);

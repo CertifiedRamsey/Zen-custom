@@ -232,6 +232,66 @@ async function test(name, fn) {
     await boot();
     assert.strictEqual(await E(() => document.querySelector("zen-easel").store.isPristine()), true);
   });
+
+  await test("restoring the oldest copy when the list is full works", async () => {
+    await boot();
+    await p.keyboard.press("Escape");
+    await E(() => Services.prefs.setIntPref("zen-custom.easel.backups", 2));
+    const id = await E(() => document.querySelector("zen-easel").store.current.id);
+    const add = n => E(n => { const c = document.querySelector("zen-easel").canvas; for (let i = 0; i < n; i++) c.addObjects([window.ZenEaselObjects.createObject("shape", { x: 50 + i * 90, y: 600, w: 80, h: 80, shape: { kind: "rectangle" } })]); return document.querySelector("zen-easel").store.flush(); }, n);
+    await add(1); await E(id => window.ZenCustomEasel.Backups.take(id), id); await p.waitForTimeout(1050);
+    await add(1); await E(id => window.ZenCustomEasel.Backups.take(id), id); await p.waitForTimeout(1050);
+    const list = await E(id => window.ZenCustomEasel.Backups.list(id), id);
+    const oldest = list[list.length - 1];
+    const want = await E(([id, n]) => IOUtils.readJSON(`/profile/zen-easels/zen-custom-backups/${id}/${n}`).then(d => d.objects.length), [id, oldest]);
+    await add(3);
+    await E(n => window.ZenCustomEasel.Backups.restore(document.querySelector("zen-easel"), n), oldest);
+    assert.strictEqual(await E(() => document.querySelector("zen-easel").canvas.doc.objects.length), want);
+    const after = await E(id => window.ZenCustomEasel.Backups.list(id), id);
+    assert(after.includes(oldest) && after.some(n => n.includes("before-restore")), after.join());
+  });
+  await test("pictures a copy uses come back on restore", async () => {
+    const id = await E(() => document.querySelector("zen-easel").store.current.id);
+    await E(id => { const c = document.querySelector("zen-easel").canvas; const O = window.ZenEaselObjects;
+      window.__fs.set(`/profile/zen-easels/assets/${id}/pic-1.png`, "b:" + "x".repeat(10));
+      const o = O.createObject("shape", { x: 10, y: 10, w: 10, h: 10, shape: { kind: "rectangle" } }); o.image = { asset: "pic-1.png" };
+      c.doc.objects.push(o); c._invalidateIndex?.(); return document.querySelector("zen-easel").store.flush(); }, id);
+    const raw = await E(id => window.__fs.get(`/profile/zen-easels/easels/${id}.json`), id);
+    // simulate the saved board naming the picture, as Easel's own image objects do
+    await E(([id, r]) => { const d = JSON.parse(r); d.objects.push({ ...d.objects[0], id: "11111111-1111-1111-1111-111111111111", image: { asset: "pic-1.png" } }); window.__fs.set(`/profile/zen-easels/easels/${id}.json`, JSON.stringify(d)); }, [id, raw]);
+    await p.waitForTimeout(1050);
+    const name = await E(id => window.ZenCustomEasel.Backups.take(id, { force: true }), id);
+    assert(await E(id => window.__fs.has(`/profile/zen-easels/zen-custom-backups/${id}/assets/pic-1.png`), id), "not pooled");
+    await E(id => window.__fs.delete(`/profile/zen-easels/assets/${id}/pic-1.png`), id);
+    await E(n => window.ZenCustomEasel.Backups.restore(document.querySelector("zen-easel"), n), name);
+    assert(await E(id => window.__fs.has(`/profile/zen-easels/assets/${id}/pic-1.png`), id), "picture not put back");
+  });
+  await test("a failed restore leaves the board able to save", async () => {
+    const id = await E(() => document.querySelector("zen-easel").store.current.id);
+    const list = await E(id => window.ZenCustomEasel.Backups.list(id), id);
+    const r = await E(async n => { const w = IOUtils.write; let k = 0; IOUtils.write = async (p, ...a) => { if (/easels\/[^/]+\.json$/.test(p)) throw new Error("locked"); return w(p, ...a); };
+      let err = null; try { await window.ZenCustomEasel.Backups.restore(document.querySelector("zen-easel"), n); } catch (e) { err = e.message; } IOUtils.write = w; return [err, document.querySelector("zen-easel").store._frozen]; }, list[0]);
+    assert.deepStrictEqual(r, ["locked", false]);
+  });
+  await test("restore still keeps a safety copy when backups are off", async () => {
+    await E(() => Services.prefs.setIntPref("zen-custom.easel.backups", 0));
+    const id = await E(() => document.querySelector("zen-easel").store.current.id);
+    const before = (await E(id => window.ZenCustomEasel.Backups.list(id), id)).length;
+    const list = await E(id => window.ZenCustomEasel.Backups.list(id), id);
+    await p.waitForTimeout(1050);
+    await E(n => window.ZenCustomEasel.Backups.restore(document.querySelector("zen-easel"), n), list[0]);
+    assert((await E(id => window.ZenCustomEasel.Backups.list(id), id)).some(n => n.includes("before-restore")));
+    await E(() => Services.prefs.clearUserPref("zen-custom.easel.backups"));
+  });
+  await test("Ctrl+Shift+. works while typing in a text box", async () => {
+    await E(() => { const c = document.querySelector("zen-easel").canvas; c.startEditing(c.titleObject.id); });
+    await p.waitForTimeout(150);
+    const f0 = (await heading()).fs;
+    await p.keyboard.press("Control+Shift+Period"); await p.waitForTimeout(100);
+    const f1 = (await heading()).fs;
+    await p.keyboard.press("Escape");
+    assert(f1 > f0, `${f0} -> ${f1}`);
+  });
   await test("no page errors", async () => { assert.deepStrictEqual(pageErrors, []); });
   await test("no console errors", async () => { const e = await E(() => window.__errors.filter(x => !/thumbnail/i.test(x))); assert.deepStrictEqual(e, []); });
 

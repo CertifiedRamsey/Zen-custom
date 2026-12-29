@@ -89,7 +89,8 @@ page loader, so nothing of Easel's is copied into this repo):
 
 - **Text resizing:** drag a **corner** of any text box, the heading too, and
   the letters scale (smaller or bigger). The left/right edges change only the
-  wrap width; hold **Alt** on a corner for Easel's old wrap-only drag.
+  wrap width; hold **Alt** on a corner for Easel's old wrap-only drag (Alt also
+  switches grid snapping, as in Easel).
   **Ctrl+Shift+,** / **Ctrl+Shift+.** step the size; right-click a text box
   for Smaller/Bigger text. The size list gains **Small** and **Tiny**.
 - **Toolbar:** drag the dots at its start to any edge or corner (left/right
@@ -102,8 +103,8 @@ page loader, so nothing of Easel's is copied into this repo):
   settings (heading can be None, Tiny ... Ultra).
 - **Backups:** a copy of each board you change is kept every 10 minutes
   (newest 20) in `zen-easels\zen-custom-backups`. Right-click empty board >
-  **Restore an earlier version** (a copy of the current board is kept first).
-  Pictures removed from a board more than a day before may not come back.
+  **Restore an earlier version** (a copy of the current board is kept first,
+  and pictures/files the copy used are kept with the copies and put back).
 - Settings (about:config): `zen-custom.easel.extras` (all of it, on),
   `.heading` (h1), `.start-infinite` (true), `.text-corner-scales` (true),
   `.toolbar-dock`, `.toolbar-size`, `.toolbar-items`, `.toolbar-collapsed`,
