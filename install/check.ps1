@@ -101,6 +101,11 @@ if (-not $mods) {
     if ($lost.Count) { Bad "Script files missing: $($lost -join ', ')" "Run install.ps1 again." }
     else { Ok "zen-custom scripts are registered with Sine ($(@($zc.Value.scripts.PSObject.Properties).Count) scripts)" }
   }
+  $ze = $mods.PSObject.Properties["zen-easel"]
+  if (-not $ze) { Bad "Zen Easel isn't in Sine's mod list" "Run install.ps1 again (it needs the internet for Easel)." }
+  elseif (-not (Test-Path (Join-Path (Join-Path $sineMods "zen-easel") "ZenEaselHost.uc.js"))) { Bad "Zen Easel's files are missing" "Run install.ps1 again." }
+  elseif (-not $ze.Value.enabled) { Say "  INFO  Zen Easel is switched off in Sine" }
+  else { Ok "Zen Easel $($ze.Value.version) is installed (about:easel)" }
 }
 
 $prefsJs = Join-Path $ProfilePath "prefs.js"

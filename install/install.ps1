@@ -70,7 +70,7 @@ $sineHere = (Test-Path $sineMods) -or (Test-Path (Join-Path (Join-Path $chrome "
 $scriptsReady = $false
 if ($scripts.Count -and -not $sineHere) {
   Write-Host "Sine isn't installed in this profile, so the script features (Routes, Tab Monitor, Ctrl+Tab," -ForegroundColor Yellow
-  Write-Host "Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard, Essentials guest) can't run" -ForegroundColor Yellow
+  Write-Host "Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard, Essentials guest, Zen Easel) can't run" -ForegroundColor Yellow
   Write-Host "(everything else works). Install Sine, then run this installer again." -ForegroundColor Yellow
 } elseif ($scripts.Count) {
   try {
@@ -100,6 +100,22 @@ if ($scripts.Count -and -not $sineHere) {
       "no-updates" = $true
     }
     $mods | Add-Member -NotePropertyName "zen-custom" -NotePropertyValue $entry -Force
+
+    # Zen Easel, an infinite canvas at about:easel, as its own Sine mod (install\easel.ps1)
+    $easelWork = Join-Path ([IO.Path]::GetTempPath()) "zen-custom-easel-$stamp"
+    try {
+      # loaded as text: bootstrap.ps1 runs this installer as text too, where a
+      # school PC's script policy would block dot-sourcing a .ps1 file
+      . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot "easel.ps1"), [Text.Encoding]::UTF8)))
+      New-Item -ItemType Directory -Force $easelWork | Out-Null
+      Write-Host (Install-ZenEasel -SineMods $sineMods -Mods $mods -Work $easelWork -PinFile (Join-Path $PSScriptRoot "easel.json"))
+    } catch {
+      Write-Host "Couldn't install Zen Easel: $($_.Exception.Message)" -ForegroundColor Yellow
+      Write-Host "Everything else is installed. Run the update again later to retry." -ForegroundColor Yellow
+    } finally {
+      Remove-Item $easelWork -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     [IO.File]::WriteAllText($modsJson, (ConvertTo-Json -InputObject $mods -Depth 32), $utf8)
     $scriptsReady = $true
   } catch {
@@ -126,10 +142,10 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $repo "user.js"), [Text.Enc
 # "Enable installing JS from unofficial sources" (sine.allow-unsafe-js) is on.
 if ($scriptsReady -and $prefsText -notmatch 'user_pref\("sine\.allow-unsafe-js",\s*true\)') {
   Write-Host ""
-  Write-Host "Routes, Tab Monitor, Ctrl+Tab, Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard and Essentials guest are scripts. Sine only"
+  Write-Host "Routes, Tab Monitor, Ctrl+Tab, Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard, Essentials guest and Zen Easel are scripts. Sine only"
   Write-Host "runs scripts that don't come from its own store when its setting"
   Write-Host "'Enable installing JS from unofficial sources' is on."
-  Write-Host "These are your own scripts from this repo."
+  Write-Host "These are your own scripts from this repo (Zen Easel comes from its author's GitHub, at the version this repo tested)."
   $answer = if ($Yes) { "y" } else { Read-Host "Turn that setting on now? [Y/n]" }
   if ($answer -notmatch '^\s*n') {
     $add += 'user_pref("sine.allow-unsafe-js", true);'

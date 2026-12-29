@@ -38,10 +38,14 @@ if (Test-Path $modsJson) {
   $asText = @{}
   if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey("DateKind")) { $asText.DateKind = "String" }
   $mods = [IO.File]::ReadAllText($modsJson, [Text.Encoding]::UTF8) | ConvertFrom-Json @asText
-  if ($mods.PSObject.Properties["zen-custom"]) {
-    $mods.PSObject.Properties.Remove("zen-custom")
-    [IO.File]::WriteAllText($modsJson, (ConvertTo-Json -InputObject $mods -Depth 32), $utf8)
+  $changed = $false
+  if ($mods.PSObject.Properties["zen-custom"]) { $mods.PSObject.Properties.Remove("zen-custom"); $changed = $true }
+  # Zen Easel, only if zen-custom installed it (your boards in zen-easels stay)
+  if ($mods.PSObject.Properties["zen-easel"] -and $mods."zen-easel".zenCustomCommit) {
+    $mods.PSObject.Properties.Remove("zen-easel"); $changed = $true
+    Remove-Item (Join-Path $sineMods "zen-easel") -Recurse -Force -ErrorAction SilentlyContinue
   }
+  if ($changed) { [IO.File]::WriteAllText($modsJson, (ConvertTo-Json -InputObject $mods -Depth 32), $utf8) }
 }
 foreach ($n in "space-routes-helper.uc.js", "tab-monitor.uc.js", "ctrl-tab-switcher.uc.js", "folder-style.uc.js", "pdf-night-mode.uc.js") {
   Remove-Item (Join-Path (Join-Path $chrome "JS") $n) -Force -ErrorAction SilentlyContinue
@@ -73,4 +77,5 @@ if (Test-Path $prefsJs) {
 }
 
 Write-Host "zen-custom removed. Restore a backup folder if you want your old files back."
+Write-Host "Your Easel boards are still in the zen-easels folder of your profile."
 Write-Host "Sine's 'Enable installing JS from unofficial sources' was left as it is; untick it in Settings > Sine Mods if nothing else needs it."

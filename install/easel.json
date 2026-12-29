@@ -1,0 +1,6 @@
+{
+  "_about": "Zen Easel (an infinite canvas at about:easel), installed by install.ps1 as its own Sine mod from its author's GitHub, at this exact commit so an untested upstream change can't break Zen. To move to a newer Easel, change commit (and test), then bump VERSION.",
+  "id": "zen-easel",
+  "repo": "trashshii007/zen-easel",
+  "commit": "bad54247a4e497d0dc23115d9971844e877d548e"
+}
