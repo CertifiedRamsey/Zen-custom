@@ -139,6 +139,28 @@
     return list;
   }
 
+  // Zen Easel's keys, which work on a board (about:easel), only while Easel
+  // runs here. Easel is its own Sine mod that zen-custom installs; these are
+  // copied from its manual, so update them with install\easel.json.
+  function easelShortcuts() {
+    if (!window.gZenEaselHost) return [];
+    return [
+      ["Tools: select, text, rectangle, ellipse, triangle", "V  T  R  O  Y"],
+      ["Tools: line, arrow, pen, image", "L  A  P  I"],
+      ["Pan the board", "Hold Space + drag"],
+      ["Zoom in / out", "Ctrl+=  Ctrl+-"],
+      ["Zoom 100% / fit everything / fit selection", "Ctrl+0  Ctrl+1  Ctrl+2"],
+      ["Duplicate", "Ctrl+D"],
+      ["Undo / redo", "Ctrl+Z  Ctrl+Shift+Z"],
+      ["Bring forward / send back", "Ctrl+]  Ctrl+["],
+      ["Move selection 1 px / 10 px", "Arrows  Shift+Arrows"],
+      ["Drag without snapping", "Hold Alt"],
+      ["Finish editing text", "Ctrl+Enter"],
+      ["Leave a live web card", "Esc"],
+      ["Export the board as PNG or JPEG", "Ctrl+Shift+S"],
+    ].map(([title, shortcut]) => ({ title, shortcut }));
+  }
+
   // Add-on key names (manifest style) as they're printed on the keyboard.
   const KEY_NAMES = { Comma: ",", Period: ".", Space: "Space", Up: "↑", Down: "↓", Left: "←", Right: "→",
     MacCtrl: "Ctrl", Command: "Ctrl", PageUp: "Page Up", PageDown: "Page Down" };
@@ -480,6 +502,17 @@
     Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart);
   }
 
+  // the Easels list in Zen's Library; the last board if the Library can't show it
+  function openEaselLibrary() {
+    const ZenLibrary = customElements.get("zen-library");
+    const lib = ZenLibrary?.getInstance?.();
+    if (typeof ZenLibrary?.toggle === "function" && lib?.zenLibrarySections?.easels) {
+      if (!(lib.hasAttribute("open") && lib.activeTab === "easels")) ZenLibrary.toggle("easels");
+      return;
+    }
+    window.gZenEaselHost.openEasel();
+  }
+
   const always = () => true;
 
   // Rows: section, title, words people search with, then how it runs.
@@ -516,6 +549,9 @@
       ["Open", "Profile folder (where zen-custom is installed)", "profile folder chrome explorer zen-custom", { ok: always, run: () => {
         Services.dirsvc.get("ProfD", Ci.nsIFile).launch();
       } }],
+      // Zen Easel (its own Sine mod, installed by zen-custom)
+      ["Open", "Easels (all your boards, in the Library)", "easel easels board boards canvas whiteboard library", { ok: () => !!window.gZenEaselHost, run: openEaselLibrary }],
+      ["Open", "New Easel (blank board)", "new easel board canvas whiteboard create", { ...command("cmd_zenEaselNew"), ok: () => !!window.gZenEaselHost && hasCommand("cmd_zenEaselNew"), pick: "new easel" }],
       ["Open", "Reset zoom on all tabs", "zoom reset 100% percent size bigger smaller text page all tabs", { ok: () => !!window.FullZoom?.reset, run: resetZoomAllTabs }],
       ["Open", "Restart Zen", "restart relaunch reboot", { ok: always, run: restartZen, confirm: "Press Enter or click again to restart Zen" }],
 
@@ -825,6 +861,8 @@
       sections.push({ label: "zen-custom", keys: ourShortcuts(), mine: true });
       const zia = ziaShortcuts();
       if (zia.length) sections.push({ label: "Zia", keys: zia });
+      const easel = easelShortcuts();
+      if (easel.length) sections.push({ label: "Zen Easel (on a board)", keys: easel });
       if (addons.length) sections.push({ label: "Add-ons", keys: addons });
       if (browser) {
         // Enter or a click on one of these runs it, like pressing its keys

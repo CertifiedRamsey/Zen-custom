@@ -59,6 +59,23 @@ Each one can be switched off live in `about:config`:
 
 Colors, radius and spacing live in `chrome/zen-custom/modules/tokens.css`.
 
+### Zen Easel
+
+[Zen Easel](https://github.com/trashshii007/zen-easel) (by trashshii007) is an
+infinite canvas at `about:easel`, like Arc's Easel: boards for screenshots,
+live web cards, text, shapes, pen and images, saved only on this PC in
+`<profile>\zen-easels`. The installer adds it as its own Sine mod
+(`zen-easel`), downloaded from its author's GitHub at the commit named in
+`install/easel.json`, so it only changes when this repo moves that commit.
+
+- Open your boards: Library > **Easels**, or Ctrl+, > "Easels". New board:
+  the sidebar **+** menu > New Easel, or Ctrl+, > "New Easel".
+- Capture: take a screenshot (Zen's own), drag a region, then **Easel**.
+- Its keys are in Ctrl+, under "Zen Easel (on a board)".
+- Its settings: Settings > Sine Mods > Zen Easel. Switch it off there and the
+  installer leaves it off. A toolbar button is in Customize Toolbar.
+- The uninstaller removes it too; your boards stay.
+
 ## Set up a new PC in one command
 
 For a PC that starts empty (like the work desktop, which resets at every
@@ -166,4 +183,5 @@ chrome/zen-custom/userContent.css  styles for web/about: pages
 js/*.uc.js                         behaviour features (installed as a local Sine mod)
 user.js                            default on/off switches (added to prefs.js when missing)
 install/                           Windows installer, uninstaller and health check
+install/easel.json                 which Zen Easel commit the installer adds
 ```
