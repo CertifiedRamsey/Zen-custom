@@ -23,6 +23,9 @@
 // - zen-custom.space-keys.send: Alt+Shift+1 ... 9 (0 = space 10) moves the
 //   tab you're on (or the selected tabs) to that space and goes with it, the
 //   same as right-click > Move to space.
+// - zen-custom.space-keys.pins: JSON like {"8":"Uno"} ties a number to a
+//   space by name, so Alt+8 (and Alt+Shift+8) always mean Uno wherever it sits
+//   in the list. Other numbers still count spaces by position.
 
 (() => {
   "use strict";
@@ -55,6 +58,17 @@
   const ziaOwnsAltDigits = () =>
     Services.prefs.getBoolPref("zia.features.tab-numbers", true) &&
     Services.prefs.getStringPref("zia.tab-numbers.key", "cmd") === "alt";
+
+  // {"8":"Uno"}: Alt+8 is the space named Uno, wherever it is in the list
+  function pinnedSpace(index) {
+    let pins = {};
+    try { pins = JSON.parse(Services.prefs.getStringPref(`${PREF}.pins`, '{"8":"Uno"}') || "{}"); } catch {}
+    const name = pins?.[String(index + 1)] ?? (index === 9 ? pins?.["0"] : undefined);
+    if (typeof name !== "string" || !name.trim()) return null;
+    const want = name.trim().toLowerCase();
+    return window.gZenWorkspaces?.getWorkspaces()?.find(w => (w.name || "").trim().toLowerCase() === want) ?? null;
+  }
+  const spaceAt = index => pinnedSpace(index) ?? window.gZenWorkspaces?.getWorkspaces()?.[index] ?? null;
 
   const digitIndex = e => {
     const m = /^Digit([0-9])$/.exec(e.code);
@@ -105,7 +119,10 @@
     }
     const before = ws?.activeWorkspace;
     if ("index" in a) {
-      run(`cmd_zenWorkspaceSwitch${a.index + 1}`, () => ws?.shortcutSwitchTo(a.index));
+      const pinned = pinnedSpace(a.index);
+      // Zen's own switch asks for the PIN when the space is locked
+      if (pinned && ws) ws.changeWorkspace(pinned).catch?.(() => {});
+      else run(`cmd_zenWorkspaceSwitch${a.index + 1}`, () => ws?.shortcutSwitchTo(a.index));
     } else {
       run(a.step > 0 ? "cmd_zenWorkspaceForward" : "cmd_zenWorkspaceBackward",
         () => ws?.changeWorkspaceShortcut(a.step));
@@ -117,12 +134,12 @@
 
   function canSendTo(index) {
     const ws = window.gZenWorkspaces;
-    return !!ws && !ws.privateWindowOrDisabled && !!ws.getWorkspaces()?.[index];
+    return !!ws && !ws.privateWindowOrDisabled && !!spaceAt(index);
   }
 
   async function sendTabs(index) {
     const ws = window.gZenWorkspaces;
-    const target = ws?.getWorkspaces()?.[index];
+    const target = spaceAt(index);
     if (!target || ws.privateWindowOrDisabled) return;
     if (target.uuid === ws.activeWorkspace) {
       flash(target, "Already here");

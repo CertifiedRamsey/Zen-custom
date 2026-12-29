@@ -41,6 +41,8 @@ user_pref("zen-custom.space-keys", true);
 user_pref("zen-custom.space-keys.flash", true);
 user_pref("zen-custom.space-keys.badges", true);
 user_pref("zen-custom.space-keys.send", true);
+user_pref("zen-custom.private-space", true);
+user_pref("zen-custom.private-space.unload-hours", 2);
 user_pref("zen-custom.shortcut-guide", true);
 user_pref("zen-custom.container-emoji", true);
 user_pref("zen-custom.update-warning", true);

@@ -91,9 +91,24 @@
     return { procs, cpuPct, totalMem, totalCpu };
   }
 
+  // Tabs of a private space (private-space.uc.js, e.g. Uno) only show while
+  // you're in that space and it's unlocked.
+  function hiddenPrivate(tab) {
+    if (!Services.prefs.getBoolPref("zen-custom.private-space", true) || tab.hasAttribute("zen-essential")) return false;
+    const zw = window.gZenWorkspaces;
+    const id = tab.getAttribute("zen-workspace-id");
+    const space = id && zw?.getWorkspaceFromId?.(id);
+    if (!space) return false;
+    const names = Services.prefs.getStringPref("zen-custom.private-space.names", "Uno").split(",").map(s => s.trim().toLowerCase());
+    if (!names.includes((space.name || "").trim().toLowerCase())) return false;
+    let locked = false;
+    try { locked = !!zw.isSpaceLocked?.(id); } catch {}
+    return zw.activeWorkspace !== id || locked;
+  }
+
   async function collect() {
     const s = await sample();
-    const tabs = gBrowser.tabs.filter(t => !t.closing);
+    const tabs = gBrowser.tabs.filter(t => !t.closing && !hiddenPrivate(t));
 
     // Tabs from the same site share one process; split its numbers between them.
     const sharers = new Map();
