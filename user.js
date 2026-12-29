@@ -56,3 +56,4 @@ user_pref("zen-custom.essentials-guest", true);
 user_pref("zen-custom.fake-terminal", true);
 user_pref("zen-custom.sign-in", true);
 user_pref("zen-custom.sign-in.hints", true);
+user_pref("zen-custom.easel-keys", true);

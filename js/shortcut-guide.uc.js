@@ -70,6 +70,7 @@
       skip.add("key_selectLastTab");
     }
     if (pref("zen-custom.tab-monitor")) skip.add("key_aboutProcesses"); // Shift+Esc
+    if (window.gZenEaselHost && pref("zen-custom.easel-keys")) skip.add("key_netmonitor"); // Ctrl+Shift+E opens Easel instead
     // Zen 1.25.1 put "open settings" on Ctrl+, too; this guide keeps the key
     // (Zen settings is its first row), so that shortcut isn't listed while it's still Ctrl+,
     if (pref(PREF) && /^ctrl\s*\+\s*,$/i.test(readKey("key_preferences") || "")) skip.add("key_preferences");
@@ -121,6 +122,10 @@
     }
     if (pref("zen-custom.pdf-night")) {
       list.push(["Night mode for PDFs (on a PDF)", "Alt+N"]);
+    }
+    if (window.gZenEaselHost && pref("zen-custom.easel-keys")) {
+      list.push(["Zen Easel: go to your board (or open the last one)", "Ctrl+Shift+E"],
+        ["Zen Easel: new blank board", "Ctrl+Shift+Alt+E"]);
     }
     if (pref("zen-custom.fake-terminal")) {
       list.push(["Fake coding screen over Zen (screensaver)", "Ctrl+Alt+L"],
@@ -513,6 +518,9 @@
     Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart);
   }
 
+  // Easel's shortcut on its rows, while easel-keys.uc.js has it on
+  const easelKey = keys => (pref("zen-custom.easel-keys") ? keys : null);
+
   // the Easels list in Zen's Library; the last board if the Library can't show it
   function openEaselLibrary() {
     const ZenLibrary = customElements.get("zen-library");
@@ -562,7 +570,8 @@
       } }],
       // Zen Easel (its own Sine mod, installed by zen-custom)
       ["Open", "Easels (all your boards, in the Library)", "easel easels board boards canvas whiteboard library", { ok: () => !!window.gZenEaselHost, run: openEaselLibrary }],
-      ["Open", "New Easel (blank board)", "new easel board canvas whiteboard create", { ...command("cmd_zenEaselNew"), ok: () => !!window.gZenEaselHost && hasCommand("cmd_zenEaselNew"), pick: "new easel" }],
+      ["Open", "Zen Easel: go to your board (or the last one)", "easel board last open canvas whiteboard", { ok: () => !!window.gZenEaselHost, run: () => window.gZenEaselHost.openEasel(), keys: easelKey("Ctrl+Shift+E") }],
+      ["Open", "New Easel (blank board)", "new easel board canvas whiteboard create", { ...command("cmd_zenEaselNew"), ok: () => !!window.gZenEaselHost && hasCommand("cmd_zenEaselNew"), pick: "new easel", keys: easelKey("Ctrl+Shift+Alt+E") }],
       ["Open", "Reset zoom on all tabs", "zoom reset 100% percent size bigger smaller text page all tabs", { ok: () => !!window.FullZoom?.reset, run: resetZoomAllTabs }],
       ["Open", "Restart Zen", "restart relaunch reboot", { ok: always, run: restartZen, confirm: "Press Enter or click again to restart Zen" }],
 
@@ -866,7 +875,7 @@
       for (const [label, title, also, how] of [...openItems(), ...zenActions()]) {
         let sec = sections.find(s => s.label === label);
         if (!sec) sections.push(sec = { label, keys: [] });
-        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, runOnly: how.runOnly, shortcut: how.key ? readKey(how.key) : null });
+        sec.keys.push({ title, also, run: how.run, confirm: how.confirm, pick: how.pick, icon: how.icon, runOnly: how.runOnly, shortcut: how.keys || (how.key ? readKey(how.key) : null) });
       }
       sections.push({ label: "Version", keys: versions });
       sections.push({ label: "zen-custom", keys: ourShortcuts(), mine: true });
