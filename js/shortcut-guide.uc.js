@@ -125,7 +125,7 @@
     }
     if (window.gZenEaselHost && pref("zen-custom.easel-keys")) {
       list.push(["Zen Easel: go to your board (or open the last one)", "Ctrl+Shift+E"],
-        ["Zen Easel: new blank board", "Ctrl+Shift+Alt+E"]);
+        ["Zen Easel: new blank board (hold Ctrl+Shift, tap E twice)", "Ctrl+Shift+E E"]);
     }
     if (pref("zen-custom.fake-terminal")) {
       list.push(["Fake coding screen over Zen (screensaver)", "Ctrl+Alt+L"],
@@ -571,7 +571,7 @@
       // Zen Easel (its own Sine mod, installed by zen-custom)
       ["Open", "Easels (all your boards, in the Library)", "easel easels board boards canvas whiteboard library", { ok: () => !!window.gZenEaselHost, run: openEaselLibrary }],
       ["Open", "Zen Easel: go to your board (or the last one)", "easel board last open canvas whiteboard", { ok: () => !!window.gZenEaselHost, run: () => window.gZenEaselHost.openEasel(), keys: easelKey("Ctrl+Shift+E") }],
-      ["Open", "New Easel (blank board)", "new easel board canvas whiteboard create", { ...command("cmd_zenEaselNew"), ok: () => !!window.gZenEaselHost && hasCommand("cmd_zenEaselNew"), pick: "new easel", keys: easelKey("Ctrl+Shift+Alt+E") }],
+      ["Open", "New Easel (blank board)", "new easel board canvas whiteboard create", { ...command("cmd_zenEaselNew"), ok: () => !!window.gZenEaselHost && hasCommand("cmd_zenEaselNew"), pick: "new easel", keys: easelKey("Ctrl+Shift+E E") }],
       ["Open", "Reset zoom on all tabs", "zoom reset 100% percent size bigger smaller text page all tabs", { ok: () => !!window.FullZoom?.reset, run: resetZoomAllTabs }],
       ["Open", "Restart Zen", "restart relaunch reboot", { ok: always, run: restartZen, confirm: "Press Enter or click again to restart Zen" }],
 
