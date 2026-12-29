@@ -83,6 +83,34 @@ live web cards, text, shapes, pen and images, saved only on this PC in
   installer leaves it off. A toolbar button is in Customize Toolbar.
 - The uninstaller removes it too; your boards stay.
 
+**zen-custom's Easel extras** (`easel/zen-custom-easel.uc.js` + `.css`, our own
+code; the installer copies them into Easel's folder and adds one line to its
+page loader, so nothing of Easel's is copied into this repo):
+
+- **Text resizing:** drag a **corner** of any text box, the heading too, and
+  the letters scale (smaller or bigger). The left/right edges change only the
+  wrap width; hold **Alt** on a corner for Easel's old wrap-only drag (Alt also
+  switches grid snapping, as in Easel).
+  **Ctrl+Shift+,** / **Ctrl+Shift+.** step the size; right-click a text box
+  for Smaller/Bigger text. The size list gains **Small** and **Tiny**.
+- **Toolbar:** drag the dots at its start to any edge or corner (left/right
+  make it vertical), **\\** or the chevron folds it away, the sliders button
+  or right-click opens **Easel settings**: position, size, which tools show
+  and in what order (drag or arrows), plus extra buttons: Hand, Undo, Redo,
+  Zoom to fit, Export.
+- **Hand tool (H):** drag to move around the board.
+- **New boards** start as an **infinite canvas** with an H1 heading. Both are
+  settings (heading can be None, Tiny ... Ultra).
+- **Backups:** a copy of each board you change is kept every 10 minutes
+  (newest 20) in `zen-easels\zen-custom-backups`. Right-click empty board >
+  **Restore an earlier version** (a copy of the current board is kept first,
+  and pictures/files the copy used are kept with the copies and put back).
+- Settings (about:config): `zen-custom.easel.extras` (all of it, on),
+  `.heading` (h1), `.start-infinite` (true), `.text-corner-scales` (true),
+  `.toolbar-dock`, `.toolbar-size`, `.toolbar-items`, `.toolbar-collapsed`,
+  `.backups` (20), `.backup-minutes` (10). Reload the board's tab after
+  switching `extras`.
+
 ## Set up a new PC in one command
 
 For a PC that starts empty (like the work desktop, which resets at every

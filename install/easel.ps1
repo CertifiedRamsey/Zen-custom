@@ -48,6 +48,11 @@ function Install-ZenEasel {
     Copy-Item $src $dest -Recurse
   }
 
+  # zen-custom's own Easel extras (our code, in this repo's easel folder), added on
+  # every run so an update of them lands even when Easel itself is unchanged.
+  $extras = Join-Path (Split-Path (Split-Path $PinFile)) "easel"
+  $extrasNote = Add-ZenCustomEaselExtras -Dest $dest -Extras $extras
+
   # The mod list entry: Easel's theme.json plus what Sine adds when it
   # installs a mod (where its CSS and settings are, on/off).
   # keep its dates as written (PowerShell 7 would turn them into dates)
@@ -72,5 +77,35 @@ function Install-ZenEasel {
 
   $state = if ($enabled) { "" } else { " (switched off in Sine; left off)" }
   $how = if ($have) { "already up to date" } else { "installed" }
-  return "Zen Easel $($entry.version) $how$state"
+  return "Zen Easel $($entry.version) $how$state; $extrasNote"
+}
+
+# Puts zen-custom-easel.uc.js/.css in Easel's modules folder and adds one line to
+# Easel's page loader (page\easel-boot.js) so the page loads it after Easel's own
+# modules. Nothing of Easel's is copied into this repo. If an Easel update changed the
+# loader so the line can't be placed, the extras are skipped and Easel runs as is.
+function Add-ZenCustomEaselExtras {
+  param([Parameter(Mandatory)] [string]$Dest, [Parameter(Mandatory)] [string]$Extras)
+  $js = Join-Path $Extras "zen-custom-easel.uc.js"
+  $css = Join-Path $Extras "zen-custom-easel.css"
+  $boot = Join-Path $Dest "page\easel-boot.js"
+  $modules = Join-Path $Dest "modules"
+  if (-not (Test-Path $js) -or -not (Test-Path $css)) { return "extras not found in this copy of zen-custom" }
+  if (-not (Test-Path $boot) -or -not (Test-Path $modules)) { return "extras skipped (Easel's layout changed)" }
+  Copy-Item $js $modules -Force
+  Copy-Item $css $modules -Force
+  $utf8 = New-Object Text.UTF8Encoding($false)
+  $text = [IO.File]::ReadAllText($boot, $utf8)
+  $line = '"modules/zen-custom-easel.uc.js",'
+  if ($text.Contains($line)) { return "extras up to date" }
+  $anchor = '"page/easel-page.uc.js"'
+  $at = $text.IndexOf($anchor)
+  if ($at -lt 0 -or $text.IndexOf($anchor, $at + 1) -ge 0) { return "extras skipped (Easel's loader changed)" }
+  $lineStart = $text.LastIndexOf("`n", $at) + 1
+  $indent = $text.Substring($lineStart, $at - $lineStart)
+  if ($indent.Trim().Length -ne 0) { $indent = "        " }
+  $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+  $text = $text.Substring(0, $at) + $line + $newline + $indent + $text.Substring($at)
+  [IO.File]::WriteAllText($boot, $text, $utf8)
+  return "extras added"
 }

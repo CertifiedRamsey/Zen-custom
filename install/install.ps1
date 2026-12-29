@@ -92,7 +92,7 @@ if ($scripts.Count -and -not $sineHere) {
     $entry = [ordered]@{
       id           = "zen-custom"
       name         = "zen-custom"
-      description  = "Routes, Tab Monitor, Ctrl+Tab switcher, Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard, Essentials guest and Easel keys from the zen-custom repo. Its installer keeps this up to date."
+      description  = "Routes, Tab Monitor, Ctrl+Tab switcher, Folder style, PDF night mode, Space keys, Shortcut guide, Fake terminal, Container emoji, Update warning, Memory guard, Essentials guest, Easel keys and Easel extras from the zen-custom repo. Its installer keeps this up to date."
       version      = $version
       updatedAt    = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
       scripts      = $entryScripts

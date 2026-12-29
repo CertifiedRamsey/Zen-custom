@@ -105,7 +105,14 @@ if (-not $mods) {
   if (-not $ze) { Bad "Zen Easel isn't in Sine's mod list" "Run install.ps1 again (it needs the internet for Easel)." }
   elseif (-not (Test-Path (Join-Path (Join-Path $sineMods "zen-easel") "ZenEaselHost.uc.js"))) { Bad "Zen Easel's files are missing" "Run install.ps1 again." }
   elseif (-not $ze.Value.enabled) { Say "  INFO  Zen Easel is switched off in Sine" }
-  else { Ok "Zen Easel $($ze.Value.version) is installed (about:easel)" }
+  else {
+    Ok "Zen Easel $($ze.Value.version) is installed (about:easel)"
+    $zeDir = Join-Path $sineMods "zen-easel"
+    $zeBoot = Join-Path $zeDir "page\easel-boot.js"
+    if ((Test-Path (Join-Path $zeDir "modules\zen-custom-easel.uc.js")) -and (Test-Path $zeBoot) -and
+        ([IO.File]::ReadAllText($zeBoot)).Contains('"modules/zen-custom-easel.uc.js"')) { Ok "zen-custom's Easel extras are in place" }
+    else { Bad "zen-custom's Easel extras aren't loaded" "Run install.ps1 again. If it says Easel's loader changed, Easel was updated and the extras need a fix." }
+  }
 }
 
 $prefsJs = Join-Path $ProfilePath "prefs.js"
