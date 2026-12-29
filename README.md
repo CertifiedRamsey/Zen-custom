@@ -72,9 +72,10 @@ live web cards, text, shapes, pen and images, saved only on this PC in
 
 - Open your boards: **Ctrl+Shift+E** (goes to the board that's open, or
   opens your last one), Library > **Easels**, or Ctrl+, > "Easels". New
-  board: **Ctrl+Shift+Alt+E**, the sidebar **+** menu > New Easel, or
+  board: **Ctrl+Shift+E E** (keep Ctrl+Shift held, tap E twice), the sidebar **+** menu > New Easel, or
   Ctrl+, > "New Easel". Those two keys come from `js/easel-keys.uc.js`
-  (`zen-custom.easel-keys`, on): Easel's Library page names Ctrl+Shift+E but
+  (`zen-custom.easel-keys`, on; a single tap waits `zen-custom.easel-keys.double-ms`,
+  350, for a second one): Easel's Library page names Ctrl+Shift+E but
   doesn't set it up. It takes the key from Firefox's Network tool, which
   F12 > Network still opens.
 - Capture: take a screenshot (Zen's own), drag a region, then **Easel**.
