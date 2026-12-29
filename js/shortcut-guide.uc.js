@@ -163,7 +163,11 @@
     return [
       ["Tools: select, text, rectangle, ellipse, triangle", "V  T  R  O  Y"],
       ["Tools: line, arrow, pen, image", "L  A  P  I"],
+      ["Hand tool (drag to move around)", "H"],
       ["Pan the board", "Hold Space + drag"],
+      ["Smaller / bigger text", "Ctrl+Shift+,  Ctrl+Shift+."],
+      ["Resize text (scales the letters; Alt = wrap width only)", "Drag a corner"],
+      ["Fold the toolbar away / back", "\\"],
       ["Zoom in / out", "Ctrl+=  Ctrl+-"],
       ["Zoom 100% / fit everything / fit selection", "Ctrl+0  Ctrl+1  Ctrl+2"],
       ["Duplicate", "Ctrl+D"],
