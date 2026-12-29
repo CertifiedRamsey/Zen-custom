@@ -103,3 +103,16 @@ installer asks.
   capture-settings). Email hints on Google/Microsoft sign-in pages:
   `zen-custom.sign-in.hints`. Only cookie names are checked (GitHub's yes/no
   flag aside). Never Patient containers. Toggle: `zen-custom.sign-in`.
+- `private-space.uc.js`: keeps a space (default Uno, pref
+  `zen-custom.private-space.names`) out of every other space. Its pages are
+  never written to Zen's shared history (the tab's browsing context has
+  `useGlobalHistory` off, plus a quick clean-up if a visit still lands); they
+  go to `zen-custom-private-history.json` in the profile instead, searchable
+  from the address bar (a URL bar provider) and with Ctrl+H, only while you're
+  in that space and it's unlocked. Search words typed there are removed from
+  form history, its tabs are taken out of "Switch to tab" while you're
+  elsewhere, and its Recently closed tabs are forgotten when you leave. Keeps
+  Zen's space lock on, relocks on every leave (`ZenSpaceLock.lockAll`), and
+  after `.unload-hours` (2) locked unloads its tabs and collapses its folders.
+  Zen Sync, Downloads and bookmarks are not covered. Toggle:
+  `zen-custom.private-space`.

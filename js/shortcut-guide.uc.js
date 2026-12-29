@@ -93,6 +93,17 @@
       list.push(["Move tab to space 1 to 9 (and go there)", "Alt+Shift+1 … 9"],
         ["Move tab to space 10", "Alt+Shift+0"]);
     }
+    if (spaceKeys && !ziaAlt) {
+      // numbers tied to a space by name (zen-custom.space-keys.pins), e.g. Alt+8 = Uno
+      let pins = {};
+      try { pins = JSON.parse(Services.prefs.getStringPref("zen-custom.space-keys.pins", '{"8":"Uno"}') || "{}"); } catch {}
+      for (const [n, name] of Object.entries(pins || {})) {
+        if (typeof name === "string" && name.trim()) list.push([`Go to ${name.trim()} (always this number)`, `Alt+${n}`]);
+      }
+    }
+    if (pref("zen-custom.private-space")) {
+      list.push(["This private space's own history (in Uno)", "Ctrl+H"]);
+    }
     if (spaceKeys && pref("zen-custom.space-keys.badges") && !ziaAlt) {
       list.push(["Show space numbers", "Hold Alt"]);
     }
